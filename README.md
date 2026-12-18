@@ -2,6 +2,7 @@
 
 An AviSynth+ filter imitating GIMP’s “Colors / Color Balance” tool. The core is a pure 16-bit planar YUV/RGB processor; the `Create()` wrapper automatically normalizes and restores arbitrary input bit depth/packed formats. Output bit-depth and packed format match the input. The original creator of this filter is [Gavino](https://forum.doom9.org/member.php?u=141297), released as a zip file in [Doom9 thread](https://forum.doom9.org/showthread.php?t=139361). In an attempt to clone the GIMP Color Balance filter.
 
+- 中文版：[README-ZH.md](README-ZH.md)
 - Runtime: Avisynth+ 3.x x64 (end-to-end verified 278/278 on official 3.7.5)
 - Build: MSVC x64 (must match the official MSVC core ABI; MinGW builds are incompatible)
 - Plugin imports only `KERNEL32.dll`; no VC++ runtime dependency

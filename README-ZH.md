@@ -2,6 +2,7 @@
 
 一款模仿 GIMP「颜色 / 色彩平衡」工具的 AviSynth+ 滤镜。核心为纯 16bit 平面 YUV/RGB 处理器；`Create()` 包裹层自动完成任意输入位深/打包格式的归一化与还原，输出位深与打包格式与输入一致。该滤镜的原始作者是 [Gavino](https://forum.doom9.org/member.php?u=141297)，并以 zip 文件的形式发布在 [Doom9 论坛帖子](https://forum.doom9.org/showthread.php?t=139361) 中。以克隆 GIMP 的色彩平衡滤镜。
 
+- English: [README.md](README.md)
 - 运行环境：Avisynth+ 3.x x64（已在官方 3.7.5 端到端验证 278/278）
 - 构建：MSVC x64（必须与官方 MSVC 核心的 ABI 一致，MinGW 构建不兼容）
 - 插件仅导入 `KERNEL32.dll`，无 VC++ 运行时依赖
