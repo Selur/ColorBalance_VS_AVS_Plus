@@ -160,6 +160,6 @@ See [Summary.md](Summary.md)
 
 ## License and Credit
 
-I do not consider myself the author of this project, and take no credit, because:
-1. This project was written mostly by the AI model Qwen4-35b-a3b-Ukisai-GSQ-RCQ-IQ3_s (vibe coding)
-2. I was mainly responsible for planning, documentation, research and testing, and did not write the code
+1. This project references the original ColorBalance project, which is licensed under GPL-2.0; therefore this project also uses the GPL-2.0 license.
+2. I do not consider myself the author of this project. The code for this project was primarily written using the AI ​​model Qwen4-35b-a3b-Ukisai-GSQ-RCQ-IQ3_s (vibe coding).
+3. I was mainly responsible for planning, documentation, research, and testing; I did not write any code.

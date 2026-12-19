@@ -160,6 +160,6 @@ python TestVSConsistency.vpy path\to\ColorBalance_x64.dll
 
 ## 许可和署名
 
-本人并不自认为本项目的作者，也不署名，原因如下：
-1. 本项目主要由人工智能模型 Qwen4-35b-a3b-Ukisai-GSQ-RCQ-IQ3_s 进行编写（vibe coding）
-2. 本人主要负责规划、文档编写、研究和测试，而没有编写代码
+1. 本项目引用的原版 ColorBalance 项目使用了 GPL-2.0 许可，因此本项目同样使用 GPL-2.0 许可
+2. 本人并不自认为本项目的作者，本项目的代码主要由人工智能模型 Qwen4-35b-a3b-Ukisai-GSQ-RCQ-IQ3_s 进行编写（vibe coding）
+3. 本人主要负责规划、文档编写、研究和测试，没有编写代码
