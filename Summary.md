@@ -23,6 +23,7 @@
 | 17 | Step 6 VS parameters and properties                                                              | Plugin ID/namespace/function/version unchanged; both `out_sixteen_bit` and `outSixteenBit` accepted (disagree errors); `coring` fallback kept; non-finite adjustments rejected; per-frame `_Matrix`/`_ColorRange` via `setFilterError`; all properties copied via `newVideoFrame(..., propSrc, core)`; `fmParallel` | Legacy compatibility plus snake_case naming, safe per-frame errors, automatic property/Alpha preservation                                      |
 | 18 | Step 6 build configuration                                                                       | `build.bat [both/avs/vs]` with `CB_ENABLE_AVS`/`CB_ENABLE_VS` and `/std:c++17`; VS API v4 headers bundled under `vapoursynth/`; default `ColorBalance_x64.dll` exports both entries                                                                                                                                 | Default dual-host build; reproducible VS headers; AVS-only / VS-only builds verified                                                           |
 | 19 | Legacy `coring` parameter and `outSixteenBit` alias                                              | Removed both; only `out_sixteen_bit` remains; omitted `range` means `auto`, missing `_ColorRange` falls back to limited (old coring default)                                                                                                                                                                        | Single naming style, simpler parameter set; old coring-default scripts keep the same limited fallback                                          |
+| 20 | VS plugin ID | Renamed `com.github.colorbalancefilter.colorbalance` to `colorbalance.ColorBalance`; namespace/function unchanged, so `core.colorbalance.ColorBalance(...)` calls are unaffected | Drops the spurious github segment; the ID now follows the plain `namespace.function` convention |
 
 ---
 
@@ -46,7 +47,7 @@
   - MinGW-built plugins are incompatible with the official MSVC core (ABI conflict)
 
 **VapourSynth (API R4)**
-- Plugin ID `com.github.colorbalancefilter.colorbalance`
+- Plugin ID `colorbalance.ColorBalance`
   - Non-16-bit input/output requires the built-in `resize` plugin
 - Input
   - 8–16-bit integer planar YUV420/422/444 and RGB (3 planes)
@@ -176,7 +177,7 @@ The core processes only 16-bit planar formats; the wrapper layer handles bitdept
   - Result: 273/273 checks passed.
 - **VapourSynth Tests**
   - Run: `python TestVSConsistency.vpy [path\to\ColorBalance_x64.dll]`
-  - Result: 1,377 checks, 0 failures.
+  - Result: 1,394 checks, 0 failures.
   - Dependencies: numpy, Python VapourSynth API R4, and `AvsCompat` for cross-testing.
 
 ---

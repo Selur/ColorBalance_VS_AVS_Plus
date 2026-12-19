@@ -23,6 +23,7 @@
 | 17 | 第六步 VS 参数与属性                                                                  | 插件 ID/命名空间/函数/版本不变；同时接受 out_sixteen_bit 与 outSixteenBit（不一致报错）；保留 coring 回退；拒绝非有限调整值；逐帧解析 _Matrix/_ColorRange 并经 setFilterError 上报；newVideoFrame(..., propSrc, core) 复制全部属性；fmParallel | 保留旧兼容性的同时提供蛇形命名、安全逐帧报错与属性/Alpha 自动保留                                                        |
 | 18 | 第六步构建配置                                                                       | build.bat [both/avs/vs]，CB_ENABLE_AVS/CB_ENABLE_VS 宏与 /std:c++17；VS API v4 头文件随仓库置于 vapoursynth/；默认 ColorBalance_x64.dll 导出双入口                                                         | 默认双宿主构建；可复现 VS 头文件；已验证仅 AVS/仅 VS 构建                                                         |
 | 19 | coring 旧参数与 outSixteenBit 别名                                                  | 两者均删除，仅保留 out_sixteen_bit；range 省略即 auto，_ColorRange 缺失回退 limited（原 coring 默认值）                                                                                                        | 统一命名风格、简化参数集；依赖旧 coring 默认值的脚本回退行为不变                                                        |
+| 20 | VS 插件 ID | 由 com.github.colorbalancefilter.colorbalance 改为 colorbalance.ColorBalance；命名空间/函数不变，core.colorbalance.ColorBalance(...) 调用不受影响 | 去掉无意义的 github 段；ID 符合朴素的 namespace.function 约定 |
 
 ---
 
@@ -46,7 +47,7 @@
   - MinGW 构建的插件与官方 MSVC 核心互不兼容（ABI 冲突）
 
 **VapourSynth (API R4)**
-- 插件 ID `com.github.colorbalancefilter.colorbalance`
+- 插件 ID `colorbalance.ColorBalance`
   - 非 16bit 输入/输出要求内置 `resize` 插件
 - 输入
   - 8–16bit 整数平面 YUV420/422/444 与 RGB（3 平面）
@@ -175,7 +176,7 @@
   - 结果：273/273 项通过。
 - **VapourSynth 测试**
   - 运行：`python TestVSConsistency.vpy [path\to\ColorBalance_x64.dll]`
-  - 结果：1377 项检查，0 失败。
+  - 结果：1394 项检查，0 失败。
   - 依赖：numpy、Python VapourSynth API R4，以及用于交叉测试的 AvsCompat。
 
 ---

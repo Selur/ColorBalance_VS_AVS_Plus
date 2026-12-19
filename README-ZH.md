@@ -56,7 +56,7 @@ ColorBalance(clip, rs, gs, bs, rm, gm, bm, rh, gh, bh,
 
 ### VapourSynth 支持
 
-同 DLL 可由 VapourSynth API R4 加载，提供插件 ID `com.github.colorbalancefilter.colorbalance`、命名空间 `colorbalance` 与函数 `ColorBalance`。参数名使用蛇形命名，默认值与语义同 AviSynth+，用法见下文示例。
+同 DLL 可由 VapourSynth API R4 加载，提供插件 ID `colorbalance.ColorBalance`、命名空间 `colorbalance` 与函数 `ColorBalance`。参数名使用蛇形命名，默认值与语义同 AviSynth+，用法见下文示例。
 
 - **输入/输出：** 默认保持输入格式与位深；非 16bit 转换经由内置 `resize.Point` 链完成；`dither` 0/1/2 映射为 resize 的 `none`/`ordered`/`error_diffusion`（升位恒用 `none`）。YUV 的显式 `range` 传递为 `range_in_s`/`range_s`；`range="auto"` 让 `resize` 逐帧读取 `_ColorRange` 属性。
 - **行为：** RGB 平面顺序为 VapourSynth 标准的 `0=R, 1=G, 2=B`；Alpha 经 `_Alpha` 帧属性保留；`keep_luma`、逐帧 `_Matrix`/`_ColorRange` 解析与全部数学运算与 AviSynth+ 前端逐位共用。滤镜运行在 `fmParallel`。
@@ -129,7 +129,7 @@ python TestVSConsistency.vpy path\to\ColorBalance_x64.dll
 - 参数解析与报错：矩阵/范围别名、非法值、显式参数覆盖帧属性、auto 回退规则
 - 包络层：输出格式/位深与输入一致、`out_sixteen_bit`、帧属性透传、`dither` 接受与越界报错、拒绝项、`curve_mode` 实例隔离性
 
-### VapourSynth 测试脚本（TestVSConsistency.vpy，1377 项检查）
+### VapourSynth 测试脚本（TestVSConsistency.vpy，1394 项检查）
 
 对刚构建的 `ColorBalance_x64.dll` 运行 `python TestVSConsistency.vpy`：
 

@@ -1,6 +1,6 @@
 # ColorBalance — AviSynth+ / VapourSynth color balance filter
 
-A dual-host filter imitating GIMP's "Colors / Color Balance" tool. Both hosts share a pure 16-bit planar YUV/RGB core (`src/cb_core.cpp`): the AviSynth+ frontend uses a wrapper layer to automatically normalize any input bit depth/packed format and restore it after processing; the VapourSynth frontend converts non-16-bit input to the same 16-bit working format via the built-in `resize.Point`, processes it, then restores it. The original creator of this filter is [Gavino](https://forum.doom9.org/member.php?u=141297), released as a zip file in the [Doom9 forum thread](https://forum.doom9.org/showthread.php?t=139361).
+A dual-host filter imitating GIMP's "Colors / Color Balance" tool. Both hosts share a pure 16-bit planar YUV/RGB core (`src/cb_core.cpp`): the AviSynth+ frontend uses a wrapper layer to automatically normalize any input bitdepth/packed format and restore it after processing; the VapourSynth frontend converts non-16-bit input to the same 16-bit working format via the built-in `resize.Point`, processes it, then restores it. The original creator of this filter is [Gavino](https://forum.doom9.org/member.php?u=141297), released as a zip file in the [Doom9 forum thread](https://forum.doom9.org/showthread.php?t=139361).
 
 - 中文版：[README-ZH.md](README-ZH.md)
 - Runtime: Avisynth+ 3.x x64; VapourSynth API R4 (requires the built-in `resize` plugin)
@@ -56,9 +56,9 @@ ColorBalance(clip, rs, gs, bs, rm, gm, bm, rh, gh, bh,
 
 ### VapourSynth support
 
-The same DLL can be loaded from VapourSynth API R4, providing plugin ID `com.github.colorbalancefilter.colorbalance`, namespace `colorbalance` and function `ColorBalance`. Parameter names use snake_case, with defaults and semantics identical to AviSynth+; see the examples below for usage.
+The same DLL can be loaded from VapourSynth API R4, providing plugin ID `colorbalance.ColorBalance`, namespace `colorbalance` and function `ColorBalance`. Parameter names use snake_case, with defaults and semantics identical to AviSynth+; see the examples below for usage.
 
-- **Input/output:** By default keeps the input format and bit depth; non-16-bit conversion is done via the built-in `resize.Point` chain; `dither` 0/1/2 maps to resize's `none`/`ordered`/`error_diffusion` (always `none` when upscaling). Explicit `range` for YUV is passed as `range_in_s`/`range_s`; `range="auto"` lets `resize` read `_ColorRange` per frame.
+- **Input/output:** By default keeps the input format and bitdepth; non-16-bit conversion is done via the built-in `resize.Point` chain; `dither` 0/1/2 maps to resize's `none`/`ordered`/`error_diffusion` (always `none` when upscaling). Explicit `range` for YUV is passed as `range_in_s`/`range_s`; `range="auto"` lets `resize` read `_ColorRange` per frame.
 - **Behavior:** RGB plane order follows the VapourSynth standard `0=R, 1=G, 2=B`; Alpha is preserved via the `_Alpha` frame property; `keep_luma`, per-frame `_Matrix`/`_ColorRange` parsing and all math operations are shared bit-for-bit with the AviSynth+ frontend. The filter runs under `fmParallel`.
 
 ### Examples
@@ -127,9 +127,9 @@ End-to-end verification against the real Avisynth+ core, covering:
 - Numerical accuracy: identity round-trips for 16-bit layouts and 8-bit packed formats (tolerance ≤±2 LSB; all 65536 neutral-gray code values ≤±1), exact match for RGB48/RGB64; operation-by-operation comparison against reference mirrors (tolerance 0)
 - `keep_luma`: Y-plane identity for YUV, RGB HSL L preservation, achromatic branch
 - Parameter parsing and errors: matrix/range aliases, invalid values, explicit parameters overriding frame properties, auto fallback rules
-- Wrapper layer: output format/bit depth matches input, `out_sixteen_bit`, frame-property pass-through, `dither` acceptance and out-of-range errors, rejected items, `curve_mode` instance isolation
+- Wrapper layer: output format/bitdepth matches input, `out_sixteen_bit`, frame-property pass-through, `dither` acceptance and out-of-range errors, rejected items, `curve_mode` instance isolation
 
-### VapourSynth test script (TestVSConsistency.vpy, 1377 checks)
+### VapourSynth test script (TestVSConsistency.vpy, 1394 checks)
 
 Run `python TestVSConsistency.vpy` against the just-built `ColorBalance_x64.dll`:
 

@@ -595,7 +595,7 @@ void VS_CC ColorBalanceCreate(
 VS_EXTERNAL_API(void) VapourSynthPluginInit2(VSPlugin* plugin, const VSPLUGINAPI* vspapi)
 {
     vspapi->configPlugin(
-        "com.github.colorbalancefilter.colorbalance",
+        "colorbalance.ColorBalance",
         "colorbalance",
         "ColorBalance - GIMP/FFmpeg-style colour balance filter",
         VS_MAKE_VERSION(1, 0),
