@@ -62,7 +62,7 @@ jobs:
           # The test installs the wheel together with the VapourSynth PyPI package
           # and runs the functional tests on the autoloaded plugin.
           CIBW_TEST_COMMAND: python {project}/test/test_vs.py
-          CIBW_TEST_SKIP: ${{ matrix.vstest && 'none-*' || '*' }}
+          CIBW_TEST_SKIP: ${{ matrix.vstest == false && '*' || '' }}
 
       - name: Re-tag wheel as Python-independent
         shell: bash
