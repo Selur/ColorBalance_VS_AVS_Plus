@@ -57,14 +57,26 @@ else
   install_dir = join_paths(get_option('prefix'), get_option('libdir'), 'vapoursynth')
 endif
 
+hosts = get_option('hosts')
+if host_machine.system() == 'windows' and cpu == 'aarch64'
+  # The AviSynth+ 3.7.5 headers in this repository reject MSVC and clang-cl
+  # on Windows ARM (avs/config.h), so only the VapourSynth entry is built.
+  if hosts == 'avs'
+    error('The AviSynth+ headers do not support Windows ARM64; use -Dhosts=vs')
+  elif hosts == 'both'
+    message('Windows ARM64: building the VapourSynth entry only')
+    hosts = 'vs'
+  endif
+endif
+
 host_sources = []
 host_args = []
-if get_option('hosts') != 'vs'
+if hosts != 'vs'
   host_sources += 'src/cb_avs.cpp'
 else
   host_args += '-DCB_ENABLE_AVS=0'
 endif
-if get_option('hosts') != 'avs'
+if hosts != 'avs'
   host_sources += 'src/cb_vs.cpp'
 else
   host_args += '-DCB_ENABLE_VS=0'

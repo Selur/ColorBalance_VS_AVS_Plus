@@ -105,6 +105,7 @@ meson test -C build
 - Windows：`build.bat` 以 MSVC 与静态运行库执行上述步骤（`meson setup build --vsenv -Db_vscrt=mt`），生成 `build\ColorBalance.dll`（x64 或 ARM64，取决于 Visual Studio 环境）
 - Linux / macOS：`build/libColorBalance.so` / `build/libColorBalance.dylib`
 - `-Dhosts=avs` 仅 AviSynth+ 入口（`CB_ENABLE_VS=0`），`-Dhosts=vs` 仅 VapourSynth 入口（`CB_ENABLE_AVS=0`，无需 AviSynth 头文件）；默认 `both` 同时导出 `AvisynthPluginInit3` 与 `VapourSynthPluginInit2`
+- Windows ARM64 构建仅包含 VapourSynth 入口：AviSynth+ 3.7.5 头文件不支持该平台（`avs/config.h`）
 - 两个宿主的头文件已随仓库提供（`avisynth.h`、`avs/`、`vapoursynth/`），保证可复现构建
 - VapourSynth 的 Python wheel：`pip wheel .`（meson-python）；插件安装到 `site-packages/vapoursynth/plugins`，由 VapourSynth PyPI 包自动加载
 

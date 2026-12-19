@@ -105,6 +105,7 @@ meson test -C build
 - Windows: `build.bat` runs these steps with MSVC and a static runtime (`meson setup build --vsenv -Db_vscrt=mt`) and produces `build\ColorBalance.dll`, x64 or ARM64 depending on the Visual Studio environment
 - Linux / macOS: `build/libColorBalance.so` / `build/libColorBalance.dylib`
 - `-Dhosts=avs` builds the AviSynth+ entry only (`CB_ENABLE_VS=0`), `-Dhosts=vs` the VapourSynth entry only (`CB_ENABLE_AVS=0`, no AviSynth headers needed); the default `both` exports `AvisynthPluginInit3` and `VapourSynthPluginInit2`
+- Windows ARM64 builds carry the VapourSynth entry only: the AviSynth+ 3.7.5 headers reject that platform (`avs/config.h`)
 - The headers of both hosts are part of the repo (`avisynth.h`, `avs/`, `vapoursynth/`), ensuring reproducible builds
 - Python wheel for VapourSynth: `pip wheel .` (meson-python); the plugin is installed into `site-packages/vapoursynth/plugins`, where the VapourSynth PyPI package autoloads it
 
