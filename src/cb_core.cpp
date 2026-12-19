@@ -243,7 +243,8 @@ ColorBalanceCore::ColorBalanceCore()
 	: preserve_luminosity_(true),
 	  like_gimp_(true),
 	  requested_matrix_(MATRIX_AUTO),
-	  requested_range_(RANGE_AUTO)
+	  requested_range_(RANGE_AUTO),
+	  kernels_(CbSelectKernels(CB_OPT_C))
 {
 }
 
@@ -256,7 +257,23 @@ void ColorBalanceCore::Init(const CoreParams& params)
 	for (int m = 0; m < 3; ++m) {
 		conversions_[m][0] = MakeConversion(kMatrixParams[m], true);
 		conversions_[m][1] = MakeConversion(kMatrixParams[m], false);
+		for (int r = 0; r < 2; ++r) {
+			const Conversion& cv = conversions_[m][r];
+			CbConvInt& k = conv_int_[m][r];
+			k.yc = (int32_t)cv.yc; k.rc = (int32_t)cv.rc; k.gd = (int32_t)cv.gd;
+			k.ge = (int32_t)cv.ge; k.bd = (int32_t)cv.bd;
+			k.yr = (int32_t)cv.yr; k.yg = (int32_t)cv.yg; k.yb = (int32_t)cv.yb;
+			k.ur = (int32_t)cv.ur; k.ug = (int32_t)cv.ug; k.ub = (int32_t)cv.ub;
+			k.vr = (int32_t)cv.vr; k.vg = (int32_t)cv.vg; k.vb = (int32_t)cv.vb;
+			k.yoff = cv.limited ? 4096 : 0;
+			k.ymin = cv.limited ? 4096 : 0;
+			k.ymax = cv.limited ? 60160 : 65535;
+			k.cmin = cv.limited ? 4096 : 0;
+			k.cmax = cv.limited ? 61440 : 65535;
+		}
 	}
+	kernels_ = CbSelectKernels(params.opt);
+	lookup_pad_[0] = lookup_pad_[1] = 0;
 	Create16BitLookupTables(params);
 }
 
@@ -335,6 +352,54 @@ void ColorBalanceCore::Create16BitLookupTables(const CoreParams& params)
 // Pixel loops (16-bit planar, stride in uint16_t elements)
 // ---------------------------------------------------------------------------
 
+// Scalar reference: chroma samples [cxBegin, cxEnd) of chroma row cy, each
+// with its block of blockW x rows luma pixels starting at luma row baseY
+// (clipped at the right edge).
+void ColorBalanceCore::YuvBlocksScalar(const PlaneRO yuv[3], const PlaneRW out[3],
+									   int cy, int baseY, int cxBegin, int cxEnd, int rows,
+									   int yWidth, int blockW, const Conversion& cv) const
+{
+	const uint16_t* up = yuv[1].ptr + (ptrdiff_t)cy * yuv[1].stride;
+	const uint16_t* vp = yuv[2].ptr + (ptrdiff_t)cy * yuv[2].stride;
+	uint16_t* dup = out[1].ptr + (ptrdiff_t)cy * out[1].stride;
+	uint16_t* dvp = out[2].ptr + (ptrdiff_t)cy * out[2].stride;
+
+	for (int cx = cxBegin; cx < cxEnd; ++cx) {
+		const int baseX = cx * blockW;
+		int cols = blockW;
+		if (baseX + cols > yWidth) cols = yWidth - baseX;
+		if (cols <= 0) continue;
+
+		const int u_in = up[cx], v_in = vp[cx];
+		uint32_t u_sum = 0, v_sum = 0;
+		const int count = rows * cols;
+
+		for (int j = 0; j < rows; ++j) {
+			const uint16_t* yrow = yuv[0].ptr + (ptrdiff_t)(baseY + j) * yuv[0].stride;
+			uint16_t* drow = out[0].ptr + (ptrdiff_t)(baseY + j) * out[0].stride;
+			for (int i = 0; i < cols; ++i) {
+				int r, g, b;
+				YUV16_to_RGB16(yrow[baseX + i], u_in, v_in, cv, r, g, b);
+				const int rn = r16_lookup_[r];
+				const int gn = g16_lookup_[g];
+				const int bn = b16_lookup_[b];
+				int yo, uo, vo;
+				RGB16_to_YUV16(rn, gn, bn, cv, yo, uo, vo);
+				if (!preserve_luminosity_)
+					drow[baseX + i] = (uint16_t)yo;
+				u_sum += (uint32_t)uo;
+				v_sum += (uint32_t)vo;
+			}
+		}
+
+		// All supported layouts have power-of-two block sizes; integer
+		// division by count reproduces the original shifts exactly.
+		const uint32_t half = (uint32_t)(count / 2);
+		dup[cx] = (uint16_t)((u_sum + half) / (uint32_t)count);
+		dvp[cx] = (uint16_t)((v_sum + half) / (uint32_t)count);
+	}
+}
+
 void ColorBalanceCore::ProcessYUV(const PlaneRO yuv[3], const PlaneRW out[3],
 								  int yWidth, int yHeight,
 								  int chromaWidth, int chromaHeight,
@@ -352,51 +417,42 @@ void ColorBalanceCore::ProcessYUV(const PlaneRO yuv[3], const PlaneRW out[3],
 	const int blockW = 1 << subSamplingW;
 	const int blockH = 1 << subSamplingH;
 
+	// The SIMD kernels take whole chroma rows of the common layouts; the
+	// scalar code finishes each row and handles everything else.
+	const CbYuvRowFn simd = (subSamplingW <= 1 && subSamplingH <= 1) ? kernels_->yuv_row : 0;
+	CbYuvRow row;
+	if (simd) {
+		const ptrdiff_t idx = &cv - &conversions_[0][0];
+		row.lut_r = r16_lookup_;
+		row.lut_g = g16_lookup_;
+		row.lut_b = b16_lookup_;
+		row.cv = &conv_int_[0][0] + idx;
+		row.sub_w = subSamplingW;
+		row.rows = blockH;
+		row.write_luma = preserve_luminosity_ ? 0 : 1;
+		row.chroma_count = yWidth >> subSamplingW;
+		if (row.chroma_count > chromaWidth) row.chroma_count = chromaWidth;
+	}
+
 	for (int cy = 0; cy < chromaHeight; ++cy) {
 		const int baseY = cy * blockH;
 		int rows = blockH;
 		if (baseY + rows > yHeight) rows = yHeight - baseY;
 		if (rows <= 0) continue;
 
-		const uint16_t* up = yuv[1].ptr + (ptrdiff_t)cy * yuv[1].stride;
-		const uint16_t* vp = yuv[2].ptr + (ptrdiff_t)cy * yuv[2].stride;
-		uint16_t* dup = out[1].ptr + (ptrdiff_t)cy * out[1].stride;
-		uint16_t* dvp = out[2].ptr + (ptrdiff_t)cy * out[2].stride;
-
-		for (int cx = 0; cx < chromaWidth; ++cx) {
-			const int baseX = cx * blockW;
-			int cols = blockW;
-			if (baseX + cols > yWidth) cols = yWidth - baseX;
-			if (cols <= 0) continue;
-
-			const int u_in = up[cx], v_in = vp[cx];
-			uint32_t u_sum = 0, v_sum = 0;
-			const int count = rows * cols;
-
+		int done = 0;
+		if (simd && rows == blockH) {
 			for (int j = 0; j < rows; ++j) {
-				const uint16_t* yrow = yuv[0].ptr + (ptrdiff_t)(baseY + j) * yuv[0].stride;
-				uint16_t* drow = out[0].ptr + (ptrdiff_t)(baseY + j) * out[0].stride;
-				for (int i = 0; i < cols; ++i) {
-					int r, g, b;
-					YUV16_to_RGB16(yrow[baseX + i], u_in, v_in, cv, r, g, b);
-					const int rn = r16_lookup_[r];
-					const int gn = g16_lookup_[g];
-					const int bn = b16_lookup_[b];
-					int yo, uo, vo;
-					RGB16_to_YUV16(rn, gn, bn, cv, yo, uo, vo);
-					if (!preserve_luminosity_)
-						drow[baseX + i] = (uint16_t)yo;
-					u_sum += (uint32_t)uo;
-					v_sum += (uint32_t)vo;
-				}
+				row.y[j] = yuv[0].ptr + (ptrdiff_t)(baseY + j) * yuv[0].stride;
+				row.dy[j] = out[0].ptr + (ptrdiff_t)(baseY + j) * out[0].stride;
 			}
-
-			// All supported layouts have power-of-two block sizes; integer
-			// division by count reproduces the original shifts exactly.
-			const uint32_t half = (uint32_t)(count / 2);
-			dup[cx] = (uint16_t)((u_sum + half) / (uint32_t)count);
-			dvp[cx] = (uint16_t)((v_sum + half) / (uint32_t)count);
+			row.u = yuv[1].ptr + (ptrdiff_t)cy * yuv[1].stride;
+			row.v = yuv[2].ptr + (ptrdiff_t)cy * yuv[2].stride;
+			row.du = out[1].ptr + (ptrdiff_t)cy * out[1].stride;
+			row.dv = out[2].ptr + (ptrdiff_t)cy * out[2].stride;
+			done = simd(&row);
 		}
+		YuvBlocksScalar(yuv, out, cy, baseY, done, chromaWidth, rows, yWidth, blockW, cv);
 	}
 }
 
@@ -411,7 +467,16 @@ void ColorBalanceCore::ProcessPlanarRGB(const PlaneRO rgb[3], const PlaneRW out[
 		uint16_t* dg = out[1].ptr + (ptrdiff_t)h * out[1].stride;
 		uint16_t* db = out[2].ptr + (ptrdiff_t)h * out[2].stride;
 
-		for (int w = 0; w < width; ++w) {
+		int w = 0;
+		if (kernels_->rgb_row) {
+			const CbRgbRow row = {
+				r16_lookup_, g16_lookup_, b16_lookup_,
+				{ sr, sg, sb }, { dr, dg, db },
+				width, preserve_luminosity_ ? 1 : 0
+			};
+			w = kernels_->rgb_row(&row);
+		}
+		for (; w < width; ++w) {
 			int rn = r16_lookup_[sr[w]];
 			int gn = g16_lookup_[sg[w]];
 			int bn = b16_lookup_[sb[w]];

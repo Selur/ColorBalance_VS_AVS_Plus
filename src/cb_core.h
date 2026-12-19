@@ -12,6 +12,8 @@
 #include <stddef.h>
 #include <string>
 
+#include "cb_simd.h"
+
 enum MatrixId { MATRIX_601 = 0, MATRIX_709 = 1, MATRIX_2020 = 2, MATRIX_AUTO = 3 };
 enum RangeMode { RANGE_LIMITED = 0, RANGE_FULL = 1, RANGE_AUTO = 2 };
 
@@ -77,6 +79,7 @@ struct CoreParams {
 	bool like_gimp;
 	int requested_matrix;   // MatrixId
 	int requested_range;    // RangeMode
+	int opt = 0;            // CbOpt: 0 = best SIMD level, 1 = scalar
 };
 
 class ColorBalanceCore {
@@ -106,9 +109,14 @@ public:
 	bool like_gimp() const { return like_gimp_; }
 	int requested_matrix() const { return requested_matrix_; }
 	int requested_range() const { return requested_range_; }
+	// Name of the row kernels in use: "C", "AVX", "AVX2" or "NEON".
+	const char* simd_name() const { return kernels_->name; }
 
 private:
 	void Create16BitLookupTables(const CoreParams& params);
+	void YuvBlocksScalar(const PlaneRO yuv[3], const PlaneRW out[3],
+						 int cy, int baseY, int cxBegin, int cxEnd, int rows,
+						 int yWidth, int blockW, const Conversion& cv) const;
 
 	bool preserve_luminosity_;
 	bool like_gimp_;
@@ -116,11 +124,14 @@ private:
 	int requested_range_;
 
 	Conversion conversions_[3][2]; // [matrix][0=limited, 1=full], built once
+	CbConvInt conv_int_[3][2];     // the same coefficients for the SIMD kernels
+	const CbKernels* kernels_;
 
 	// 16-bit lookup tables (3 x 128 KB; full 16-bit results, no truncation)
 	uint16_t r16_lookup_[65536];
 	uint16_t g16_lookup_[65536];
 	uint16_t b16_lookup_[65536];
+	uint16_t lookup_pad_[2];       // gathered loads read 4 bytes per entry
 };
 
 #endif // CB_CORE_H

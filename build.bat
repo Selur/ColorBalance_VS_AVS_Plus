@@ -8,5 +8,6 @@ if not exist build\build.ninja (
   meson setup build --vsenv -Db_vscrt=mt || exit /b 1
 )
 meson compile -C build || exit /b 1
+meson test -C build --print-errorlogs || exit /b 1
 
 echo OK: build\ColorBalance.dll

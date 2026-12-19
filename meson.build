@@ -9,11 +9,39 @@ project('ColorBalance', 'cpp',
 incs = include_directories('.', 'vapoursynth', 'src')
 
 cxx = meson.get_compiler('cpp')
-if cxx.get_argument_syntax() == 'msvc'
+cpu = host_machine.cpu_family()
+msvc = cxx.get_argument_syntax() == 'msvc'
+
+# The float math of the lightness preservation has to give the same result in
+# the scalar code and in every SIMD kernel: no fused multiply-add, strict IEEE.
+if msvc
   add_project_arguments('/fp:precise', '/D_CRT_SECURE_NO_WARNINGS', language : 'cpp')
 else
   add_project_arguments('-Wall', '-ffp-contract=off', language : 'cpp')
 endif
+
+core_sources = ['src/cb_core.cpp', 'src/cb_simd.cpp']
+simd_libs = []
+
+if cpu == 'x86_64'
+  # Each level is its own static library so that only its kernels are built
+  # with the wider instruction set; the level is picked at run time.
+  simd_libs += static_library('cb_avx', 'src/cb_x86_avx.cpp',
+    include_directories : incs,
+    cpp_args : msvc ? ['/arch:AVX'] : ['-mavx'],
+    gnu_symbol_visibility : 'hidden')
+  simd_libs += static_library('cb_avx2', 'src/cb_x86_avx2.cpp',
+    include_directories : incs,
+    cpp_args : msvc ? ['/arch:AVX2'] : ['-mavx2'],
+    gnu_symbol_visibility : 'hidden')
+elif cpu == 'aarch64'
+  core_sources += 'src/cb_neon.cpp'
+endif
+
+core = static_library('cb_core', core_sources,
+  include_directories : incs,
+  link_with : simd_libs,
+  gnu_symbol_visibility : 'hidden')
 
 # VapourSynth only autoloads *.dylib on macOS, while Meson defaults to *.so for modules.
 module_kwargs = {}
@@ -29,7 +57,7 @@ else
   install_dir = join_paths(get_option('prefix'), get_option('libdir'), 'vapoursynth')
 endif
 
-host_sources = ['src/cb_core.cpp']
+host_sources = []
 host_args = []
 if get_option('hosts') != 'vs'
   host_sources += 'src/cb_avs.cpp'
@@ -45,8 +73,15 @@ endif
 shared_module('ColorBalance', host_sources,
   include_directories : incs,
   cpp_args : host_args,
+  link_with : core,
   install : true,
   install_dir : install_dir,
   gnu_symbol_visibility : 'hidden',
   kwargs : module_kwargs
 )
+
+# Host-independent check: every SIMD level against the scalar code.
+test_core = executable('test_core', 'test/test_core.cpp',
+  include_directories : incs,
+  link_with : core)
+test('core', test_core)
