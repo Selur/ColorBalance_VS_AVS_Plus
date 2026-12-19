@@ -15,11 +15,11 @@
 | 色彩空间           | 仅 RGB 直接 LUT                | YUV↔RGB 全程 16bit 定点转换；BT.601 / BT.709 / BT.2020nc                                                      |
 | 矩阵/范围          | 无                           | matrix、range 参数；auto 模式逐帧读取 _Matrix / _ColorRange 帧属性                                                  |
 | RGB keep_luma  | 整数 GIMP HSL 往返（已知舍入/回绕 bug） | 新版 GIMP / FFmpeg vf_colorbalance 浮点亮度保持（H/S 取调整后像素、L 取原始像素）                                            |
-| 降位抖动           | 无                           | dither 参数（0 无 / 1 有序 / 2 Floyd-Steinberg）                                                              |
+| 降位抖动           | 无（使用 8bit）                | dither 参数（0 无 / 1 有序 / 2 Floyd-Steinberg）                                                              |
 | 16bit 输出       | 无（`highcolor` 未完成）          | out_sixteen_bit 参数，直接返回内核 16bit 平面 clip                                                               |
 | 帧属性            | 无                           | AviSynth+ 用 `copyFrameProps` 透传；VapourSynth 用 `newVideoFrame(..., propSrc, core)` 自动复制全部属性（含 `_Alpha`） |
 | 平台             | x86 / Avisynth 2.5-2.6      | 仅 x64 / Avisynth+ 3.x 与 VapourSynth API R4                                                             |
-| VapourSynth 兼容 | 无                           | API v4 `colorbalance.ColorBalance`                                                                     |
+| VapourSynth 支持 | 仅 AviSynth                  | VapourSynth API v4 `colorbalance.ColorBalance`                                                        |
 
 **拒收格式（报错）**
 - Gray `Y8/Y16`
@@ -27,7 +27,7 @@
 - 32bit 浮点
 - VapourSynth：
   - 特殊 YUV 布局
-  - 非完整 3 平面 RGB（但能够透传透明通道）
+  - 特殊 RGB 布局（Alpha 通道透传）
 
 **排除行为：应交给 `z_ConvertFormat` / `fmtconv`**
 - 色域转换（Bt.709 与 Bt.2020）
@@ -171,6 +171,12 @@ python TestVSConsistency.vpy build\ColorBalance.dll
 | `src/cb_core.h` / `src/cb_core.cpp`                     | 宿主无关 16bit 核心：矩阵/定点运算、LUT、HSL 亮度保持、参数解析、按 stride 的像素循环 |
 | `src/cb_avs.cpp`                                        | AviSynth+ 前端：归一化包裹层、帧属性解析、`AvisynthPluginInit3`                             |
 | `src/cb_vs.cpp`                                         | VapourSynth API v4 前端：参数解析、内置 `resize.Point` 链、帧处理、`VapourSynthPluginInit2` |
+| `src/cb_simd.h` / `src/cb_simd.cpp`                     | SIMD 内核接口、CPU 检测与级别选择                                                          |
+| `src/cb_x86_kernel.inl`、`src/cb_x86_avx.cpp`、`src/cb_x86_avx2.cpp` | x86-64 行内核：同一源码分别构建为 AVX 与 AVX2                                    |
+| `src/cb_neon.cpp`                                       | AArch64 NEON 行内核                                                                      |
+| `meson.build`、`meson_options.txt`、`pyproject.toml`      | 构建与 Python wheel 定义                                                                 |
+| `.github/workflows/build.yml`                           | CI：为五个平台构建、测试并打包                                                             |
+| `test/`                                                 | SIMD 级别的核心、VapourSynth 与 AviSynth+ 测试                                             |
 | `ColorBalance_old.cpp`                                  | 原版 v0.26 源码，仅作参考，不参与构建                                                      |
 | `avisynth.h` / `avs`                                    | Avisynth+ 3.7.5 头文件及其依赖                                                     |
 | `ColorBalance_orig_32bit.dll`                           | 原版 32bit DLL（对比用）                                                           |
@@ -179,10 +185,20 @@ python TestVSConsistency.vpy build\ColorBalance.dll
 
 ## 完整修改总结
 
-见 [Summary.md](Summary-ZH.md)
+见 [Summary-ZH.md](Summary-ZH.md)
 
 ## 许可和署名
 
 1. 本项目引用的原版 ColorBalance 项目使用了 GPL-2.0 许可，因此本项目同样使用 GPL-2.0 许可
 2. 本人并不自认为本项目的作者，本项目的代码主要由人工智能模型 Qwen4-35b-a3b-Ukisai-GSQ-RCQ-IQ3_s 进行编写（vibe coding）
 3. 本人主要负责规划、文档编写、研究和测试，没有编写代码
+
+### 贡献者
+
+[Selur (hybrid@selur.de)](https://github.com/Selur)
+- SIMD 优化
+- 速度测试
+- GitHub Actions 编译指令
+- Meson 构建指令
+- Python wheel 打包
+- Windows ARM64 支持（仅构建 VapourSynth 入口）

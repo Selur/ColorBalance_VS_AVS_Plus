@@ -166,20 +166,20 @@ Cross-test notes:
 
 ## File description
 
-| File                                             | Description                                                                |
-|--------------------------------------------------|----------------------------------------------------------------------------|
-| `src/cb_core.h` / `src/cb_core.cpp`              | Host-agnostic 16-bit core: matrix/fixed-point math, LUT, HSL lightness preservation, parameter parsing, strided pixel loops |
-| `src/cb_avs.cpp`                                 | AviSynth+ frontend: normalization wrapper, frame-property parsing, `AvisynthPluginInit3` |
-| `src/cb_vs.cpp`                                  | VapourSynth API v4 frontend: parameter parsing, built-in `resize.Point` chain, frame handling, `VapourSynthPluginInit2` |
-| `src/cb_simd.h` / `src/cb_simd.cpp`              | SIMD kernel interface, CPU detection and level selection                   |
-| `src/cb_x86_kernel.inl`, `src/cb_x86_avx.cpp`, `src/cb_x86_avx2.cpp` | x86-64 row kernels: one source built as AVX and as AVX2 |
-| `src/cb_neon.cpp`                                | AArch64 NEON row kernels                                                   |
-| `meson.build`, `meson_options.txt`, `pyproject.toml` | Build and Python wheel definition                                      |
-| `.github/workflows/build.yml`                    | CI: build, test and package for five platforms                             |
-| `test/`                                          | Core, VapourSynth and AviSynth+ tests of the SIMD levels                   |
-| `ColorBalance_old.cpp`                           | Original v0.26 source, reference only, not part of the build               |
-| `avisynth.h` / `avs`                             | Avisynth+ 3.7.5 headers and dependencies                                   |
-| `ColorBalance_orig_32bit.dll`                    | Original 32-bit DLL (for comparison)                                       |
+| File                                                                 | Description                                                                                                                 |
+|----------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------|
+| `src/cb_core.h` / `src/cb_core.cpp`                                  | Host-agnostic 16-bit core: matrix/fixed-point math, LUT, HSL lightness preservation, parameter parsing, strided pixel loops |
+| `src/cb_avs.cpp`                                                     | AviSynth+ frontend: normalization wrapper, frame-property parsing, `AvisynthPluginInit3`                                    |
+| `src/cb_vs.cpp`                                                      | VapourSynth API v4 frontend: parameter parsing, built-in `resize.Point` chain, frame handling, `VapourSynthPluginInit2`     |
+| `src/cb_simd.h` / `src/cb_simd.cpp`                                  | SIMD kernel interface, CPU detection and level selection                                                                    |
+| `src/cb_x86_kernel.inl`, `src/cb_x86_avx.cpp`, `src/cb_x86_avx2.cpp` | x86-64 row kernels: one source built as AVX and as AVX2                                                                     |
+| `src/cb_neon.cpp`                                                    | AArch64 NEON row kernels                                                                                                    |
+| `meson.build`, `meson_options.txt`, `pyproject.toml`                 | Build and Python wheel definition                                                                                           |
+| `.github/workflows/build.yml`                                        | CI: build, test and package for five platforms                                                                              |
+| `test/`                                                              | Core, VapourSynth and AviSynth+ tests of the SIMD levels                                                                    |
+| `ColorBalance_old.cpp`                                               | Original v0.26 source, reference only, not part of the build                                                                |
+| `avisynth.h` / `avs`                                                 | Avisynth+ 3.7.5 headers and dependencies                                                                                    |
+| `ColorBalance_orig_32bit.dll`                                        | Original 32-bit DLL (for comparison)                                                                                        |
 
 ---
 
@@ -192,3 +192,13 @@ See [Summary.md](Summary.md)
 1. This project references the original ColorBalance project, which is licensed under GPL-2.0; therefore this project also uses the GPL-2.0 license.
 2. I do not consider myself the author of this project. The code for this project was primarily written using the AI ​​model Qwen4-35b-a3b-Ukisai-GSQ-RCQ-IQ3_s (vibe coding).
 3. I was mainly responsible for planning, documentation, research, and testing; I did not write any code.
+
+### Contributors
+
+[Selur (hybrid@selur.de)](https://github.com/Selur)
+- SIMD Optimizations
+- Speed testing
+- GitHub Actions compile code
+- Meson build code
+- Python wheel packaging
+- Windows ARM64 support (VapourSynth-only builds)
