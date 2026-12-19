@@ -1,0 +1,11 @@
+# Build output
+build*/
+dist/
+wheelhouse/
+plugin/
+*.whl
+*.obj
+*.exp
+*.pdb
+__pycache__/
+.vs/

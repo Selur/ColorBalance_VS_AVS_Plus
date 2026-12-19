@@ -38,7 +38,7 @@ A dual-host filter imitating GIMP's "Colors / Color Balance" tool. Both hosts sh
 
 ```
 ColorBalance(clip, rs, gs, bs, rm, gm, bm, rh, gh, bh,
-             keep_luma, curve_mode, matrix, range, dither, out_sixteen_bit)
+             keep_luma, curve_mode, matrix, range, dither, out_sixteen_bit, opt)
 ```
 
 | Parameter         | Type   | Default  | Description                                                                                                                                                                                                                                                         |
@@ -53,6 +53,7 @@ ColorBalance(clip, rs, gs, bs, rm, gm, bm, rh, gh, bh,
 | `range`           | string | `auto`   | `auto` / `full` / `limited` (aliases `pc/tv/video/mpeg/jpeg`). `auto` reads `_ColorRange`: `0`→full, `1`→limited; missing falls back to limited                                                                                                                     |
 | `dither`          | int    | `1`      | Down-conversion only: `0` none / `1` ordered / `2` Floyd-Steinberg; out-of-range throws                                                                                                                                                                             |
 | `out_sixteen_bit` | bool   | `false`  | `true` → returns a 16-bit planar clip directly (`YUV420/422/444P16`, `RGBP16`, `RGBAP16`), skipping bit-depth reduction and packing restoration; the upscaling step carries the resolved range, so the output keeps its `_ColorRange` (limited stays limited) and RGB is tagged full                                              |
+| `opt`             | int    | `0`      | SIMD level: `0` best the CPU supports / `1` scalar C / `2` AVX / `3` AVX2; a level the CPU lacks falls back to the next lower one, on AArch64 every value except `1` selects NEON. All levels return identical pixels; out-of-range throws |
 
 ### VapourSynth support
 
@@ -93,28 +94,44 @@ More examples in `ColorBalanceExample.avs` (AviSynth+) and `ColorBalanceExample.
 
 ## Build
 
+The build uses [Meson](https://mesonbuild.com) (`pip install meson ninja`) and a C++17 compiler: MSVC on Windows, GCC or Clang on Linux and macOS. One plugin file carries the entry points of both hosts.
+
 ```
-build.bat [both|avs|vs]
+meson setup build
+meson compile -C build
+meson test -C build
 ```
 
-One-click MSVC x64 C++17 build (`/std:c++17`; uses VS 2022 Community's `vcvars64.bat` by default, falls back to VS 2019 BuildTools); produces `ColorBalance_x64.dll`.
+- Windows: `build.bat` runs these steps with MSVC and a static runtime (`meson setup build --vsenv -Db_vscrt=mt`) and produces `build\ColorBalance.dll`, x64 or ARM64 depending on the Visual Studio environment
+- Linux / macOS: `build/libColorBalance.so` / `build/libColorBalance.dylib`
+- `-Dhosts=avs` builds the AviSynth+ entry only (`CB_ENABLE_VS=0`), `-Dhosts=vs` the VapourSynth entry only (`CB_ENABLE_AVS=0`, no AviSynth headers needed); the default `both` exports `AvisynthPluginInit3` and `VapourSynthPluginInit2`
+- Windows ARM64 builds carry the VapourSynth entry only: the AviSynth+ 3.7.5 headers reject that platform (`avs/config.h`)
+- The headers of both hosts are part of the repo (`avisynth.h`, `avs/`, `vapoursynth/`), ensuring reproducible builds
+- Python wheel for VapourSynth: `pip wheel .` (meson-python); the plugin is installed into `site-packages/vapoursynth/plugins`, where the VapourSynth PyPI package autoloads it
 
-- `build.bat` / `build.bat both` (default): exports both `AvisynthPluginInit3` and `VapourSynthPluginInit2`
-- `build.bat avs`: `CB_ENABLE_VS=0`, AviSynth+ entry only
-- `build.bat vs`: `CB_ENABLE_AVS=0`, VapourSynth entry only (no AviSynth headers needed)
-- VapourSynth API v4 headers are provided in the repo under `vapoursynth/` (`VapourSynth4.h`, `VSHelper4.h`), ensuring reproducible builds
+### Release builds
+
+`.github/workflows/build.yml` builds, tests and packages the plugin on GitHub Actions for Windows x64, Windows ARM64, Linux x86_64, Linux aarch64 (both manylinux_2_28) and macOS arm64. Each platform produces a wheel (`vapoursynth_colorbalance-<version>-py3-none-<platform>.whl`) and a zip with the bare plugin file (`ColorBalance-<version>-<platform>.zip`); a `v*` tag attaches both to a GitHub release.
+
+### SIMD
+
+| Platform | Levels                                   | Selection                     |
+|----------|------------------------------------------|-------------------------------|
+| x86-64   | AVX, AVX2 (scalar code on older CPUs)    | at run time from the CPU      |
+| AArch64  | NEON                                     | always                        |
+
+All levels return exactly the pixels of the scalar code; `opt=1` selects the scalar code for comparison. `meson test` checks this on the build machine and compares the scalar output with a fixed digest, so every platform and compiler produces the same result. Floating-point contraction (FMA) is disabled for that reason.
 
 **AviSynth+ test program (optional)**
 ```
-cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp src\cb_core.cpp /Fe:TestHarness2.exe /link avisynth.lib
-TestHarness2.exe ColorBalance_x64.dll
+cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp src\cb_core.cpp src\cb_simd.cpp src\cb_x86_avx.cpp src\cb_x86_avx2.cpp /Fe:TestHarness2.exe /link avisynth.lib
+TestHarness2.exe build\ColorBalance.dll
 ```
 > Optional; requires `avisynth.lib` in this directory, generated from `avisynth.def`
 
 **VapourSynth test program (optional)**
 ```
-python TestVSConsistency.vpy
-python TestVSConsistency.vpy path\to\ColorBalance_x64.dll
+python TestVSConsistency.vpy build\ColorBalance.dll
 ```
 > Requires Python, VapourSynth API R4, numpy, and the built-in `AvsCompat` plugin for cross-host comparison
 
@@ -141,6 +158,12 @@ Cross-test notes:
 - `AvsCompat` does not forward VS frame properties and does not implement `ConvertBits`, so `auto` parameter cases are compared against results with AviSynth given equivalent explicit parameters (AviSynth's own property parsing is covered by `TestHarness2.cpp`)
 - `AvsCompat` maps AviSynth's RGB accessors to VS planes `2,0,1`; the tests rotate RGB before and after calling AviSynth
 
+### SIMD and platform tests (`test/`)
+
+- `test/test_core.cpp` (`meson test`): no host needed. Random 16-bit frames of every layout (4:4:4, 4:2:2, 4:2:0, RGB; odd sizes, code range edges, near-gray pixels, all matrix/range pairs, `keep_luma` on and off) through the scalar code and every SIMD level, compared byte for byte including the row padding; digest of the scalar output against a fixed value. `test_core --bench` times each level on 1920x1080 frames
+- `test/test_vs.py [plugin]`: VapourSynth, 8/10/16-bit YUV and RGB; `opt=0/2/3` against `opt=1`, format handling and rejected input. Runs in CI on the installed wheel
+- `test/test_avs.py plugin avs2yuv64.exe`: the same comparison through AviSynth+ (Windows, rendered with avs2yuv)
+
 ## File description
 
 | File                                             | Description                                                                |
@@ -148,6 +171,12 @@ Cross-test notes:
 | `src/cb_core.h` / `src/cb_core.cpp`              | Host-agnostic 16-bit core: matrix/fixed-point math, LUT, HSL lightness preservation, parameter parsing, strided pixel loops |
 | `src/cb_avs.cpp`                                 | AviSynth+ frontend: normalization wrapper, frame-property parsing, `AvisynthPluginInit3` |
 | `src/cb_vs.cpp`                                  | VapourSynth API v4 frontend: parameter parsing, built-in `resize.Point` chain, frame handling, `VapourSynthPluginInit2` |
+| `src/cb_simd.h` / `src/cb_simd.cpp`              | SIMD kernel interface, CPU detection and level selection                   |
+| `src/cb_x86_kernel.inl`, `src/cb_x86_avx.cpp`, `src/cb_x86_avx2.cpp` | x86-64 row kernels: one source built as AVX and as AVX2 |
+| `src/cb_neon.cpp`                                | AArch64 NEON row kernels                                                   |
+| `meson.build`, `meson_options.txt`, `pyproject.toml` | Build and Python wheel definition                                      |
+| `.github/workflows/build.yml`                    | CI: build, test and package for five platforms                             |
+| `test/`                                          | Core, VapourSynth and AviSynth+ tests of the SIMD levels                   |
 | `ColorBalance_old.cpp`                           | Original v0.26 source, reference only, not part of the build               |
 | `avisynth.h` / `avs`                             | Avisynth+ 3.7.5 headers and dependencies                                   |
 | `ColorBalance_orig_32bit.dll`                    | Original 32-bit DLL (for comparison)                                       |

@@ -33,7 +33,7 @@ public:
 				double rm, double gm, double bm, // midtones
 				double rh, double gh, double bh, // highlights
 				bool keep_luma, const char* curve_mode_str,
-				const char* matrix_str, int range_mode,
+				const char* matrix_str, int range_mode, int opt,
 				IScriptEnvironment* env);
 
 	~ColorBalance() {}
@@ -163,6 +163,11 @@ AVSValue __cdecl ColorBalance::Create(AVSValue args, void* user_data, IScriptEnv
 	// out_sixteen_bit=true: return the core's 16bit planar clip directly.
 	const bool out_sixteen_bit = args[15].AsBool(false);
 
+	// SIMD level: 0 = best the CPU supports, 1 = C, 2 = AVX, 3 = AVX2.
+	const int opt = args[16].AsInt(CB_OPT_AUTO);
+	if (opt < CB_OPT_AUTO || opt > CB_OPT_AVX2)
+		env->ThrowError("ColorBalance: opt must be 0 (auto), 1 (C), 2 (AVX) or 3 (AVX2)");
+
 	// Packed input becomes planar first: the core is planar-only, and packed
 	// YUY2 cannot leave 8bit samples.
 	const bool was_yuy2  = orig_vi.IsYUY2();
@@ -195,7 +200,7 @@ AVSValue __cdecl ColorBalance::Create(AVSValue args, void* user_data, IScriptEnv
 							args[4].AsFloat(0.0), args[5].AsFloat(0.0), args[6].AsFloat(0.0),
 							args[7].AsFloat(0.0), args[8].AsFloat(0.0), args[9].AsFloat(0.0),
 							keep_luma, curve_mode_str,
-							matrix_str, range_mode,
+							matrix_str, range_mode, opt,
 							env);
 
 	// out_sixteen_bit=true: keep the 16bit planar output directly without
@@ -229,7 +234,7 @@ ColorBalance::ColorBalance(PClip _child,
 						double rm, double gm, double bm, // midtones
 						double rh, double gh, double bh, // highlights
 						bool keep_luma, const char* curve_mode_str,
-						const char* matrix_str, int range_mode,
+						const char* matrix_str, int range_mode, int opt,
 						IScriptEnvironment* env): GenericVideoFilter(_child)
 {
 	if (vi.BitsPerComponent() != 16)
@@ -269,6 +274,7 @@ ColorBalance::ColorBalance(PClip _child,
 	params.like_gimp = like_gimp;
 	params.requested_matrix = requested_matrix;
 	params.requested_range = range_mode;
+	params.opt = opt;
 	core.Init(params);
 
 	// Frame properties exist since AviSynth+ interface v8 (3.6.0).
@@ -403,12 +409,18 @@ PVideoFrame __stdcall ColorBalance::GetFrame(int n, IScriptEnvironment* env)
 /* ---------------- plugin entry (AviSynth+ v3) ---------------- */
 const AVS_Linkage* AVS_linkage = nullptr;
 
-extern "C" __declspec(dllexport) const char* __stdcall
+#ifdef _WIN32
+#define CB_AVS_EXPORT extern "C" __declspec(dllexport)
+#else
+#define CB_AVS_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
+
+CB_AVS_EXPORT const char* __stdcall
 AvisynthPluginInit3(IScriptEnvironment* env, const AVS_Linkage* const vectors)
 {
 	AVS_linkage = vectors;
 	env->AddFunction("ColorBalance",
-		"c[rs]f[gs]f[bs]f[rm]f[gm]f[bm]f[rh]f[gh]f[bh]f[keep_luma]b[curve_mode]s[matrix]s[range]s[dither]i[out_sixteen_bit]b",
+		"c[rs]f[gs]f[bs]f[rm]f[gm]f[bm]f[rh]f[gh]f[bh]f[keep_luma]b[curve_mode]s[matrix]s[range]s[dither]i[out_sixteen_bit]b[opt]i",
 		ColorBalance::Create, 0);
 	return "'ColorBalance' 16bit YUV/RGB plugin (BT.601/709/2020nc, auto frame props, any input bit depth)";
 }

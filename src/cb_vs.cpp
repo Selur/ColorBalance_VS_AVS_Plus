@@ -315,6 +315,7 @@ struct ParsedParams {
     int requested_range;
     int dither;
     bool out_sixteen_bit;
+    int opt;
 };
 
 bool ParseParams(const VSMap* in, ParsedParams& p, const VSAPI* vsapi,
@@ -376,6 +377,18 @@ bool ParseParams(const VSMap* in, ParsedParams& p, const VSAPI* vsapi,
     if (!ReadBoolOpt(in, "out_sixteen_bit", false, outDefined, out, vsapi, err))
         return false;
     p.out_sixteen_bit = out;
+
+    // SIMD level: 0 = best the CPU supports, 1 = C, 2 = AVX, 3 = AVX2.
+    const int64_t optRaw = vsapi->mapGetInt(in, "opt", 0, &e);
+    if (e) {
+        p.opt = CB_OPT_AUTO;
+    } else {
+        if (optRaw < CB_OPT_AUTO || optRaw > CB_OPT_AVX2) {
+            err = "ColorBalance: opt must be 0 (auto), 1 (C), 2 (AVX) or 3 (AVX2)";
+            return false;
+        }
+        p.opt = (int)optRaw;
+    }
     return true;
 }
 
@@ -542,6 +555,7 @@ void VS_CC ColorBalanceCreate(
         cp.like_gimp = p.like_gimp;
         cp.requested_matrix = p.requested_matrix;
         cp.requested_range = p.requested_range;
+        cp.opt = p.opt;
         d->core.Init(cp);
 
         d->node = node;
@@ -611,7 +625,7 @@ VS_EXTERNAL_API(void) VapourSynthPluginInit2(VSPlugin* plugin, const VSPLUGINAPI
         "rh:float:opt;gh:float:opt;bh:float:opt;"
         "keep_luma:int:opt;curve_mode:data:opt;"
         "matrix:data:opt;range:data:opt;dither:int:opt;"
-        "out_sixteen_bit:int:opt;",
+        "out_sixteen_bit:int:opt;opt:int:opt;",
         "clip:vnode;",
         ColorBalanceCreate,
         nullptr,

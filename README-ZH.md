@@ -38,7 +38,7 @@
 
 ```
 ColorBalance(clip, rs, gs, bs, rm, gm, bm, rh, gh, bh,
-             keep_luma, curve_mode, matrix, range, dither, out_sixteen_bit)
+             keep_luma, curve_mode, matrix, range, dither, out_sixteen_bit, opt)
 ```
 
 | 参数                | 类型     | 默认      | 说明                                                                                                                                                    |
@@ -53,6 +53,7 @@ ColorBalance(clip, rs, gs, bs, rm, gm, bm, rh, gh, bh,
 | `range`           | string | `auto`  | auto / full / limited（别名 pc/tv/video/mpeg/jpeg）。auto 读 _ColorRange：0 转 full，1 转 limited；缺失回退 limited                                                  |
 | `dither`          | int    | `1`     | 仅降位生效：0 无 / 1 有序 / 2 Floyd-Steinberg；越界报错                                                                                                             |
 | `out_sixteen_bit` | bool   | `false` | true 时直接返回 16bit 平面 clip（YUV420/422/444P16、RGBP16、RGBAP16），跳过降位深与打包还原；升位步骤携带解析后的范围，输出保留 `_ColorRange`（limited 仍为 limited），RGB 标记为 full                                                                  |
+| `opt`             | int    | `0`     | SIMD 级别：`0` CPU 支持的最高级别 / `1` 标量 C / `2` AVX / `3` AVX2；CPU 不支持的级别回退到次一级，AArch64 上除 `1` 外均为 NEON。所有级别输出逐像素一致；越界报错 |
 
 ### VapourSynth 支持
 
@@ -93,30 +94,46 @@ out.set_output()
 
 ## 编译
 
+使用 [Meson](https://mesonbuild.com)（`pip install meson ninja`）与 C++17 编译器：Windows 用 MSVC，Linux / macOS 用 GCC 或 Clang。单个插件文件同时包含两个宿主的入口。
+
 ```
-build.bat [both|avs|vs]
+meson setup build
+meson compile -C build
+meson test -C build
 ```
 
-MSVC x64 C++17 一键构建（`/std:c++17`；默认使用 VS 2022 Community 的 `vcvars64.bat`，回退 VS 2019 BuildTools），产出 `ColorBalance_x64.dll`。
+- Windows：`build.bat` 以 MSVC 与静态运行库执行上述步骤（`meson setup build --vsenv -Db_vscrt=mt`），生成 `build\ColorBalance.dll`（x64 或 ARM64，取决于 Visual Studio 环境）
+- Linux / macOS：`build/libColorBalance.so` / `build/libColorBalance.dylib`
+- `-Dhosts=avs` 仅 AviSynth+ 入口（`CB_ENABLE_VS=0`），`-Dhosts=vs` 仅 VapourSynth 入口（`CB_ENABLE_AVS=0`，无需 AviSynth 头文件）；默认 `both` 同时导出 `AvisynthPluginInit3` 与 `VapourSynthPluginInit2`
+- Windows ARM64 构建仅包含 VapourSynth 入口：AviSynth+ 3.7.5 头文件不支持该平台（`avs/config.h`）
+- 两个宿主的头文件已随仓库提供（`avisynth.h`、`avs/`、`vapoursynth/`），保证可复现构建
+- VapourSynth 的 Python wheel：`pip wheel .`（meson-python）；插件安装到 `site-packages/vapoursynth/plugins`，由 VapourSynth PyPI 包自动加载
 
-- `build.bat` / `build.bat both`（默认）：同时导出 `AvisynthPluginInit3` 与 `VapourSynthPluginInit2`
-- `build.bat avs`：`CB_ENABLE_VS=0`，仅 AviSynth+ 入口
-- `build.bat vs`：`CB_ENABLE_AVS=0`，仅 VapourSynth 入口（无需 AviSynth 头文件）
-- VapourSynth API v4 头文件已随仓库提供于 `vapoursynth/`（`VapourSynth4.h`、`VSHelper4.h`），保证可复现构建
+### 发布构建
+
+`.github/workflows/build.yml` 在 GitHub Actions 上为 Windows x64、Windows ARM64、Linux x86_64、Linux aarch64（均为 manylinux_2_28）与 macOS arm64 构建、测试并打包。每个平台生成一个 wheel（`vapoursynth_colorbalance-<version>-py3-none-<platform>.whl`）和一个仅含插件文件的 zip（`ColorBalance-<version>-<platform>.zip`）；推送 `v*` 标签时两者会附加到 GitHub release。
+
+### SIMD
+
+| 平台     | 级别                              | 选择方式            |
+|----------|-----------------------------------|---------------------|
+| x86-64   | AVX、AVX2（旧 CPU 使用标量代码）  | 运行时按 CPU 检测   |
+| AArch64  | NEON                              | 始终启用            |
+
+所有级别的输出与标量代码逐像素一致；`opt=1` 可选择标量代码用于对比。`meson test` 在构建机器上验证这一点，并将标量输出与固定摘要比较，因此各平台和编译器的结果相同。为此禁用了浮点收缩（FMA）。
 
 **AviSynth+ 测试程序（可选）**
 ```
-cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp src\cb_core.cpp /Fe:TestHarness2.exe /link avisynth.lib
-TestHarness2.exe ColorBalance_x64.dll
+cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp src\cb_core.cpp src\cb_simd.cpp src\cb_x86_avx.cpp src\cb_x86_avx2.cpp /Fe:TestHarness2.exe /link avisynth.lib
+TestHarness2.exe build\ColorBalance.dll
 ```
-> 可选，需要本目录的 `avisynth.lib`，由 `avisynth.def` 生成
+> 可选；需要本目录下的 `avisynth.lib`（由 `avisynth.def` 生成）
 
 **VapourSynth 测试程序（可选）**
 ```
-python TestVSConsistency.vpy
-python TestVSConsistency.vpy path\to\ColorBalance_x64.dll
+python TestVSConsistency.vpy build\ColorBalance.dll
 ```
-> 需 Python、VapourSynth API R4、numpy，以及用于跨宿主对比的内置 `AvsCompat` 插件
+> 需要 Python、VapourSynth API R4、numpy，以及用于跨宿主对比的内置 `AvsCompat` 插件
 
 ## 测试
 
@@ -140,6 +157,12 @@ python TestVSConsistency.vpy path\to\ColorBalance_x64.dll
 
 - `AvsCompat` 不转发 VS 帧属性且未实现 `ConvertBits`，故 `auto` 参数用例对比的是 AviSynth 传入等价显式参数的结果（AviSynth 自身的属性解析由 `TestHarness2.cpp` 覆盖）
 - `AvsCompat` 把 AviSynth 的 RGB 访问器映射到 VS 平面 `2,0,1`，测试在调用 AviSynth 前后旋转 RGB
+
+### SIMD 与平台测试（`test/`）
+
+- `test/test_core.cpp`（`meson test`）：无需宿主。各种布局（4:4:4、4:2:2、4:2:0、RGB；奇数尺寸、码值边界、近灰像素、全部矩阵/范围组合、`keep_luma` 开与关）的随机 16bit 帧分别经过标量代码与每个 SIMD 级别，逐字节比较（含行填充）；标量输出的摘要与固定值比较。`test_core --bench` 在 1920x1080 帧上为各级别计时
+- `test/test_vs.py [插件]`：VapourSynth，8/10/16bit YUV 与 RGB；`opt=0/2/3` 对比 `opt=1`，格式处理与拒绝项。CI 中针对已安装的 wheel 运行
+- `test/test_avs.py 插件 avs2yuv64.exe`：通过 AviSynth+ 做同样的对比（Windows，用 avs2yuv 渲染）
 
 ## 文件说明
 
