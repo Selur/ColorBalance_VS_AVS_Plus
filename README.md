@@ -1,15 +1,15 @@
-# ColorBalance — AviSynth+ color balance filter
+# ColorBalance — AviSynth+ / VapourSynth color balance filter
 
-An AviSynth+ filter imitating GIMP’s “Colors / Color Balance” tool. The core is a pure 16-bit planar YUV/RGB processor. Output bit-depth and packed format match the input. The original creator of this filter is [Gavino](https://forum.doom9.org/member.php?u=141297), released as a zip file in [Doom9 thread](https://forum.doom9.org/showthread.php?t=139361). In an attempt to clone the GIMP Color Balance filter.
+A dual-host filter imitating GIMP's "Colors / Color Balance" tool. Both hosts share a pure 16-bit planar YUV/RGB core (`src/cb_core.cpp`): the AviSynth+ frontend uses a wrapper layer to automatically normalize any input bit depth/packed format and restore it after processing; the VapourSynth frontend converts non-16-bit input to the same 16-bit working format via the built-in `resize.Point`, processes it, then restores it. The original creator of this filter is [Gavino](https://forum.doom9.org/member.php?u=141297), released as a zip file in the [Doom9 forum thread](https://forum.doom9.org/showthread.php?t=139361).
 
 - 中文版：[README-ZH.md](README-ZH.md)
-- Runtime: Avisynth+ 3.x x64 (end-to-end verified 278/278 on official 3.7.5)
-- Build: MSVC x64 (must match the official MSVC core ABI; MinGW builds are incompatible)
-- Plugin imports only `KERNEL32.dll`; no VC++ runtime dependency
+- Runtime: Avisynth+ 3.x x64; VapourSynth API R4 (requires the built-in `resize` plugin)
+- Build: MSVC x64 + C++17; a single DLL exports entry points for both hosts (AVS-only / VS-only builds also supported)
+- The plugin imports only `KERNEL32.dll`, with no VC++ runtime dependency; the AviSynth+ core ABI requires MSVC (MinGW builds are incompatible)
 
 ## Changes compared with the original (v0.26, Gavino / Mikeytown2)
 
-| Aspect            | Original v0.26                                                | This implementation v0.7                                                                                                                  |
+| Aspect            | Original v0.26                                                | This implementation v0.8                                                                                                                  |
 |-------------------|---------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
 | Supported formats | 8-bit RGB24/RGB32 only                                        | 8/10/12/14-bit planar YUV 420/422/444, planar RGB/RGBA, packed YUY2/RGB24/RGB32/RGB48/RGB64; restored to original format after processing |
 | Color space       | RGB direct LUT only                                           | YUV↔RGB 16-bit fixed-point conversion throughout; BT.601 / BT.709 / BT.2020nc                                                             |
@@ -17,13 +17,17 @@ An AviSynth+ filter imitating GIMP’s “Colors / Color Balance” tool. The co
 | RGB keep_luma     | Integer GIMP HSL round-trip (known rounding/wrap-around bugs) | New GIMP / FFmpeg `vf_colorbalance` floating-point lightness preservation (H/S from adjusted pixel, L from original pixel)                |
 | Down-dither       | None                                                          | `dither` parameter (`0` none / `1` ordered / `2` Floyd-Steinberg)                                                                         |
 | 16-bit output     | None (`highcolor` was unfinished)                             | `outSixteenBit` parameter; returns kernel 16-bit planar clip directly                                                                     |
-| Frame properties  | None                                                          | `copyFrameProps` pass-through (`_Matrix`, `_ColorRange`, and custom properties)                                                           |
-| Platform          | x86 / Avisynth 2.5-2.6                                        | x64 only / Avisynth+ 3.x                                                                                                                  |
+| Frame properties  | None                                                          | AviSynth+: `copyFrameProps` pass-through; VapourSynth: `newVideoFrame(..., propSrc, core)` auto-copies all properties (incl. `_Alpha`)    |
+| Platform          | x86 / Avisynth 2.5-2.6                                        | x64 only / Avisynth+ 3.x and VapourSynth API R4                                                                                           |
+| VapourSynth compat| None                                                          | API v4 `colorbalance.ColorBalance`                                                                                                        |
 
 **Rejected formats (throw error)**
 - Gray `Y8/Y16`
 - `YUVA420/422/444P16`
 - 32-bit float
+- VapourSynth:
+  - Special YUV layouts
+  - Incomplete 3-plane RGB (though the alpha channel is passed through)
 
 **Excluded behavior — delegate to `z_ConvertFormat` / `fmtconv`**
 - Gamut conversion (Bt.709 & Bt.2020)
@@ -43,13 +47,20 @@ ColorBalance(clip, rs, gs, bs, rm, gm, bm, rh, gh, bh,
 | `rs gs bs`      | float  | `0.0`        | Shadows: cyan-red / magenta-green / yellow-blue (-100..100)                                                                                                                                                                                                         |
 | `rm gm bm`      | float  | `0.0`        | Midtones, same as above                                                                                                                                                                                                                                             |
 | `rh gh bh`      | float  | `0.0`        | Highlights, same as above                                                                                                                                                                                                                                           |
-| `keep_luma`     | bool   | `true`       | Lightness preservation. YUV: Y plane copied as-is; RGB: GIMP/FFmpeg floating-point HSL lightness preservation                                                                                                                                                       |
-| `curve_mode`    | string | `gimp`       | `gimp` = GIMP transfer curve (default); `cinepaint` = CinePaint style; case-insensitive; other values throw                                                                                                                                                         |
-| `coring`        | bool   | `true`       | Legacy parameter: `true`=limited/TV, `false`=full. When omitted together with `range`, handled as `range=auto`                                                                                                                                                      |
+| `keep_luma`     | bool   | `true`       | Lightness preservation. YUV: Y plane copied as-is; RGB: GIMP/FFmpeg floating-point HSL lightness preservation                                                                                                                                                    |
+| `curve_mode`    | string | `gimp`       | `gimp` = GIMP transfer curve (default); `cinepaint` = CinePaint style; case-insensitive; other values throw                                                                                                                                                    |
+| `coring`        | bool   | `true`       | Legacy parameter: `true`=limited/TV, `false`=full. When omitted together with `range`, handled as `range=auto`                                                                                                                                                  |
 | `matrix`        | string | `auto`       | `601` / `709` / `2020` (`2020nc`) / `auto`; case-insensitive, tolerates aliases such as `bt.709`, `Rec709`. `auto` reads `_Matrix`: `1`→709, `5/6`→601, `9`→2020nc; `2` (unspecified, common in ffms2/LSMASH) and missing both fall back to 709; other values throw |
-| `range`         | string | see `coring` | `auto` / `full` / `limited` (aliases `pc/tv/video/mpeg/jpeg`). `auto` reads `_ColorRange`: `0`→full, `1`→limited; missing falls back to `coring` value (default limited)                                                                                            |
-| `dither`        | int    | `1`          | Down-conversion only: `0` none / `1` ordered / `2` Floyd-Steinberg; out-of-range throws                                                                                                                                                                             |
-| `outSixteenBit` | bool   | `false`      | `true` → returns 16-bit planar clip directly (`YUV420/422/444P16`, `RGBP16`, `RGBAP16`), skipping down-conversion and packing restoration (`YUY2/RGB24/RGB32` only 8-bit; `RGB48/RGB64` inputs also return `RGBP16/RGBAP16`)                                        |
+| `range`         | string | see `coring` | `auto` / `full` / `limited` (aliases `pc/tv/video/mpeg/jpeg`). `auto` reads `_ColorRange`: `0`→full, `1`→limited; missing falls back to `coring` value (default limited)                                                                                        |
+| `dither`        | int    | `1`          | Down-conversion only: `0` none / `1` ordered / `2` Floyd-Steinberg; out-of-range throws                                                                                                                                                                            |
+| `outSixteenBit` | bool   | `false`      | `true` → returns a 16-bit planar clip directly (`YUV420/422/444P16`, `RGBP16`, `RGBAP16`), skipping bit-depth reduction and packing restoration. VapourSynth also accepts the `out_sixteen_bit` alias; throws if both are given and disagree                 |
+
+### VapourSynth support
+
+The same DLL can be loaded from VapourSynth API R4, providing plugin ID `com.github.colorbalancefilter.colorbalance`, namespace `colorbalance` and function `ColorBalance`. Parameter names use snake_case, with defaults and semantics identical to AviSynth+; see the examples below for usage.
+
+- **Input/output:** By default keeps the input format and bit depth; non-16-bit conversion is done via the built-in `resize.Point` chain; `dither` 0/1/2 maps to resize's `none`/`ordered`/`error_diffusion` (always `none` when upscaling). Explicit `range`/`coring` for YUV is passed as `range_in_s`/`range_s`; `range="auto"` lets `resize` read `_ColorRange` per frame.
+- **Behavior:** RGB plane order follows the VapourSynth standard `0=R, 1=G, 2=B`; Alpha is preserved via the `_Alpha` frame property; `keep_luma`, per-frame `_Matrix`/`_ColorRange` parsing and all math operations are shared bit-for-bit with the AviSynth+ frontend. The filter runs under `fmParallel`.
 
 ### Examples
 
@@ -69,49 +80,78 @@ ColorBalance(clip, 0,0,0, 0,50,0, 0,0,0, true, "gimp", true, "709")
 ColorBalance(clip, 0,0,0, 0,50,0, 0,0,0, true, "gimp", false, "2020", "full", 0, true)
 ```
 
-More examples in `ColorBalanceExample.avs`.
+```python
+# VapourSynth API R4 equivalent
+import vapoursynth as vs
+core = vs.core
+core.std.LoadPlugin(path=r"ColorBalance_x64.dll")
+clip = core.std.BlankClip(format=vs.YUV420P16, width=1280, height=720)
+out = core.colorbalance.ColorBalance(clip, rm=50.0, matrix="709", range="limited")
+out.set_output()
+```
+
+More examples in `ColorBalanceExample.avs` (AviSynth+) and `ColorBalanceExample.vpy` (VapourSynth).
 
 ## Build
 
 ```
-build.bat
+build.bat [both|avs|vs]
 ```
 
-One-click MSVC x64 build (uses VS 2022 Community’s `vcvars64.bat` by default, falls back to VS 2019 BuildTools); produces `ColorBalance_x64.dll`.
+One-click MSVC x64 C++17 build (`/std:c++17`; uses VS 2022 Community's `vcvars64.bat` by default, falls back to VS 2019 BuildTools); produces `ColorBalance_x64.dll`.
 
-Test harness (optional; requires local `avisynth.lib`, generated from `avisynth.def`):
+- `build.bat` / `build.bat both` (default): exports both `AvisynthPluginInit3` and `VapourSynthPluginInit2`
+- `build.bat avs`: `CB_ENABLE_VS=0`, AviSynth+ entry only
+- `build.bat vs`: `CB_ENABLE_AVS=0`, VapourSynth entry only (no AviSynth headers needed)
+- VapourSynth API v4 headers are provided in the repo under `vapoursynth/` (`VapourSynth4.h`, `VSHelper4.h`), ensuring reproducible builds
 
+**AviSynth+ test program (optional)**
 ```
 cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp /Fe:TestHarness2.exe /link avisynth.lib
 TestHarness2.exe ColorBalance_x64.dll
 ```
+> Optional; requires `avisynth.lib` in this directory, generated from `avisynth.def`
 
-## Tests (`TestHarness2.cpp`, 278 items)
+**VapourSynth test program (optional)**
+```
+python TestVSConsistency.vpy
+python TestVSConsistency.vpy path\to\ColorBalance_x64.dll
+```
+> Requires Python, VapourSynth API R4, numpy, and the built-in `AvsCompat` plugin for cross-host comparison
 
-End-to-end verification against the real Avisynth+ core (`CreateScriptEnvironment2` + plugin `AvisynthPluginInit3` + `Invoke`):
+## Tests
 
-- Numerical accuracy: YUV420/422/444 identity round-trip ≤+-2 LSB; all 65536 16-bit neutral-gray code values round-trip ≤+-1; all matrix×range combinations round-trip; 8-bit packed (`YV12/YUY2/RGB24/RGB32`) round-trip ≤+-2; 16-bit `RGB48/RGB64` exact
-- Reference mirror exact comparison: YUV420 red push, RGB LUT (red/mid), RGB lightness preservation (new GIMP/FFmpeg algorithm mirrored operation-by-operation, tolerance 0)
-- `keep_luma`: YUV layouts keep Y plane identity; RGB HSL L preservation ≤1; gray symmetric adjustment identity (achromatic branch); `true`/`false` outputs differ
-- Parameter parsing: matrix/range/curve aliases and punctuation tolerance, invalid values throw, explicit parameters override frame properties, all-omitted defaults, `_Matrix=2`/missing fallback to 709, unsupported `_Matrix` values throw
-- Wrapper: output bit-depth/packing matches input (8/10/12/14-bit planar, all packed formats, with actual frame rendering)
-  - `outSixteenBit` for each format (`YV12/YUY2/BGR24/BGR32 alpha/RGB48/10-bit`)
-  - frame-property pass-through; `dither` `0/1/2` accepted, out-of-range throws
-- Rejections: Gray/YUVA/32-bit float throw
-- Isolation: `curve_mode` instances do not affect each other
+### AviSynth+ test program (TestHarness2.cpp, 278 items)
+
+End-to-end verification against the real Avisynth+ core, covering:
+
+- Numerical accuracy: identity round-trips for 16-bit layouts and 8-bit packed formats (tolerance ≤±2 LSB; all 65536 neutral-gray code values ≤±1), exact match for RGB48/RGB64; operation-by-operation comparison against reference mirrors (tolerance 0)
+- `keep_luma`: Y-plane identity for YUV, RGB HSL L preservation, achromatic branch
+- Parameter parsing and errors: matrix/range aliases, invalid values, explicit parameters overriding frame properties, auto fallback rules
+- Wrapper layer: output format/bit depth matches input, `outSixteenBit`, frame-property pass-through, `dither` acceptance and out-of-range errors, rejected items, `curve_mode` instance isolation
+
+### VapourSynth test script (TestVSConsistency.vpy, 1455 checks)
+
+Run `python TestVSConsistency.vpy` against the just-built `ColorBalance_x64.dll`:
+
+- Cross-host 16-bit output pixel-identical (tolerance 0): covers all layouts, `keep_luma`, `curve_mode`, and all matrix/range combinations
+- Bit-depth normalization (compared against explicit `resize.Point` chains), `_Matrix`/`_ColorRange`/custom property handling, `dither` and 16-bit output parameters, RGB plane order, and invalid-input errors
+
+Cross-test notes:
+
+- `AvsCompat` does not forward VS frame properties and does not implement `ConvertBits`, so `auto` parameter cases are compared against results with AviSynth given equivalent explicit parameters (AviSynth's own property parsing is covered by `TestHarness2.cpp`)
+- `AvsCompat` maps AviSynth's RGB accessors to VS planes `2,0,1`; the tests rotate RGB before and after calling AviSynth
 
 ## File description
 
-| File                                             | Description                                                  |
-|--------------------------------------------------|--------------------------------------------------------------|
-| `ColorBalance.cpp`                               | Plugin source (v0.7)                                         |
-| `ColorBalance_old.cpp`                           | Original v0.26 source, reference only, not part of the build |
-| `TestHarness2.cpp`                               | End-to-end test harness                                      |
-| `avisynth.h` / `avs`                             | Avisynth+ 3.7.5 headers and dependencies                     |
-| `avisynth.def` / `avisynth.lib` / `avisynth.dll` | Import-library generation definition and local core DLL      |
-| `build.bat`                                      | MSVC x64 build script                                        |
-| `ColorBalanceExample.avs`                        | Script examples and parameter documentation                  |
-| `ColorBalance_orig_32bit.dll`                    | Original 32-bit DLL (for comparison)                         |
+| File                                             | Description                                                                |
+|--------------------------------------------------|----------------------------------------------------------------------------|
+| `src/cb_core.h` / `src/cb_core.cpp`              | Host-agnostic 16-bit core: matrix/fixed-point math, LUT, HSL lightness preservation, parameter parsing, strided pixel loops |
+| `src/cb_avs.cpp`                                 | AviSynth+ frontend: normalization wrapper, frame-property parsing, `AvisynthPluginInit3` |
+| `src/cb_vs.cpp`                                  | VapourSynth API v4 frontend: parameter parsing, built-in `resize.Point` chain, frame handling, `VapourSynthPluginInit2` |
+| `ColorBalance_old.cpp`                           | Original v0.26 source, reference only, not part of the build               |
+| `avisynth.h` / `avs`                             | Avisynth+ 3.7.5 headers and dependencies                                   |
+| `ColorBalance_orig_32bit.dll`                    | Original 32-bit DLL (for comparison)                                       |
 
 ---
 
@@ -121,6 +161,6 @@ See [Summary.md](Summary.md)
 
 ## License and Credit
 
-I do not consider myself as the author of this project, nor taking project owner credits since:
-1. It is mostly vibe-coded with an AI model: Qwen4-35b-a3b-Ukisai-GSQ-RCQ-IQ3_s
-2. I instead worked on planning, documenting, researching and testing, rather than reading and writing the code
+I do not consider myself the author of this project, and take no credit, because:
+1. This project was written mostly by the AI model Qwen4-35b-a3b-Ukisai-GSQ-RCQ-IQ3_s (vibe coding)
+2. I was mainly responsible for planning, documentation, research and testing, and did not write the code
