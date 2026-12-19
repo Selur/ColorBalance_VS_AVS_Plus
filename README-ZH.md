@@ -93,30 +93,35 @@ out.set_output()
 
 ## 编译
 
+使用 [Meson](https://mesonbuild.com)（`pip install meson ninja`）与 C++17 编译器：Windows 用 MSVC，Linux / macOS 用 GCC 或 Clang。单个插件文件同时包含两个宿主的入口。
+
 ```
-build.bat [both|avs|vs]
+meson setup build
+meson compile -C build
 ```
 
-MSVC x64 C++17 一键构建（`/std:c++17`；默认使用 VS 2022 Community 的 `vcvars64.bat`，回退 VS 2019 BuildTools），产出 `ColorBalance_x64.dll`。
+- Windows：`build.bat` 以 MSVC 与静态运行库执行上述步骤（`meson setup build --vsenv -Db_vscrt=mt`），生成 `build\ColorBalance.dll`（x64 或 ARM64，取决于 Visual Studio 环境）
+- Linux / macOS：`build/libColorBalance.so` / `build/libColorBalance.dylib`
+- `-Dhosts=avs` 仅 AviSynth+ 入口（`CB_ENABLE_VS=0`），`-Dhosts=vs` 仅 VapourSynth 入口（`CB_ENABLE_AVS=0`，无需 AviSynth 头文件）；默认 `both` 同时导出 `AvisynthPluginInit3` 与 `VapourSynthPluginInit2`
+- 两个宿主的头文件已随仓库提供（`avisynth.h`、`avs/`、`vapoursynth/`），保证可复现构建
+- VapourSynth 的 Python wheel：`pip wheel .`（meson-python）；插件安装到 `site-packages/vapoursynth/plugins`，由 VapourSynth PyPI 包自动加载
 
-- `build.bat` / `build.bat both`（默认）：同时导出 `AvisynthPluginInit3` 与 `VapourSynthPluginInit2`
-- `build.bat avs`：`CB_ENABLE_VS=0`，仅 AviSynth+ 入口
-- `build.bat vs`：`CB_ENABLE_AVS=0`，仅 VapourSynth 入口（无需 AviSynth 头文件）
-- VapourSynth API v4 头文件已随仓库提供于 `vapoursynth/`（`VapourSynth4.h`、`VSHelper4.h`），保证可复现构建
+### 发布构建
+
+`.github/workflows/build.yml` 在 GitHub Actions 上为 Windows x64、Windows ARM64、Linux x86_64、Linux aarch64（均为 manylinux_2_28）与 macOS arm64 构建、测试并打包。每个平台生成一个 wheel（`vapoursynth_colorbalance-<version>-py3-none-<platform>.whl`）和一个仅含插件文件的 zip（`ColorBalance-<version>-<platform>.zip`）；推送 `v*` 标签时两者会附加到 GitHub release。
 
 **AviSynth+ 测试程序（可选）**
 ```
 cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp src\cb_core.cpp /Fe:TestHarness2.exe /link avisynth.lib
-TestHarness2.exe ColorBalance_x64.dll
+TestHarness2.exe build\ColorBalance.dll
 ```
-> 可选，需要本目录的 `avisynth.lib`，由 `avisynth.def` 生成
+> 可选；需要本目录下的 `avisynth.lib`（由 `avisynth.def` 生成）
 
 **VapourSynth 测试程序（可选）**
 ```
-python TestVSConsistency.vpy
-python TestVSConsistency.vpy path\to\ColorBalance_x64.dll
+python TestVSConsistency.vpy build\ColorBalance.dll
 ```
-> 需 Python、VapourSynth API R4、numpy，以及用于跨宿主对比的内置 `AvsCompat` 插件
+> 需要 Python、VapourSynth API R4、numpy，以及用于跨宿主对比的内置 `AvsCompat` 插件
 
 ## 测试
 

@@ -93,28 +93,33 @@ More examples in `ColorBalanceExample.avs` (AviSynth+) and `ColorBalanceExample.
 
 ## Build
 
+The build uses [Meson](https://mesonbuild.com) (`pip install meson ninja`) and a C++17 compiler: MSVC on Windows, GCC or Clang on Linux and macOS. One plugin file carries the entry points of both hosts.
+
 ```
-build.bat [both|avs|vs]
+meson setup build
+meson compile -C build
 ```
 
-One-click MSVC x64 C++17 build (`/std:c++17`; uses VS 2022 Community's `vcvars64.bat` by default, falls back to VS 2019 BuildTools); produces `ColorBalance_x64.dll`.
+- Windows: `build.bat` runs these steps with MSVC and a static runtime (`meson setup build --vsenv -Db_vscrt=mt`) and produces `build\ColorBalance.dll`, x64 or ARM64 depending on the Visual Studio environment
+- Linux / macOS: `build/libColorBalance.so` / `build/libColorBalance.dylib`
+- `-Dhosts=avs` builds the AviSynth+ entry only (`CB_ENABLE_VS=0`), `-Dhosts=vs` the VapourSynth entry only (`CB_ENABLE_AVS=0`, no AviSynth headers needed); the default `both` exports `AvisynthPluginInit3` and `VapourSynthPluginInit2`
+- The headers of both hosts are part of the repo (`avisynth.h`, `avs/`, `vapoursynth/`), ensuring reproducible builds
+- Python wheel for VapourSynth: `pip wheel .` (meson-python); the plugin is installed into `site-packages/vapoursynth/plugins`, where the VapourSynth PyPI package autoloads it
 
-- `build.bat` / `build.bat both` (default): exports both `AvisynthPluginInit3` and `VapourSynthPluginInit2`
-- `build.bat avs`: `CB_ENABLE_VS=0`, AviSynth+ entry only
-- `build.bat vs`: `CB_ENABLE_AVS=0`, VapourSynth entry only (no AviSynth headers needed)
-- VapourSynth API v4 headers are provided in the repo under `vapoursynth/` (`VapourSynth4.h`, `VSHelper4.h`), ensuring reproducible builds
+### Release builds
+
+`.github/workflows/build.yml` builds, tests and packages the plugin on GitHub Actions for Windows x64, Windows ARM64, Linux x86_64, Linux aarch64 (both manylinux_2_28) and macOS arm64. Each platform produces a wheel (`vapoursynth_colorbalance-<version>-py3-none-<platform>.whl`) and a zip with the bare plugin file (`ColorBalance-<version>-<platform>.zip`); a `v*` tag attaches both to a GitHub release.
 
 **AviSynth+ test program (optional)**
 ```
 cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp src\cb_core.cpp /Fe:TestHarness2.exe /link avisynth.lib
-TestHarness2.exe ColorBalance_x64.dll
+TestHarness2.exe build\ColorBalance.dll
 ```
 > Optional; requires `avisynth.lib` in this directory, generated from `avisynth.def`
 
 **VapourSynth test program (optional)**
 ```
-python TestVSConsistency.vpy
-python TestVSConsistency.vpy path\to\ColorBalance_x64.dll
+python TestVSConsistency.vpy build\ColorBalance.dll
 ```
 > Requires Python, VapourSynth API R4, numpy, and the built-in `AvsCompat` plugin for cross-host comparison
 
@@ -148,6 +153,8 @@ Cross-test notes:
 | `src/cb_core.h` / `src/cb_core.cpp`              | Host-agnostic 16-bit core: matrix/fixed-point math, LUT, HSL lightness preservation, parameter parsing, strided pixel loops |
 | `src/cb_avs.cpp`                                 | AviSynth+ frontend: normalization wrapper, frame-property parsing, `AvisynthPluginInit3` |
 | `src/cb_vs.cpp`                                  | VapourSynth API v4 frontend: parameter parsing, built-in `resize.Point` chain, frame handling, `VapourSynthPluginInit2` |
+| `meson.build`, `meson_options.txt`, `pyproject.toml` | Build and Python wheel definition                                      |
+| `.github/workflows/build.yml`                    | CI: build, test and package for five platforms                             |
 | `ColorBalance_old.cpp`                           | Original v0.26 source, reference only, not part of the build               |
 | `avisynth.h` / `avs`                             | Avisynth+ 3.7.5 headers and dependencies                                   |
 | `ColorBalance_orig_32bit.dll`                    | Original 32-bit DLL (for comparison)                                       |

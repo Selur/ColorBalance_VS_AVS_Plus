@@ -403,7 +403,13 @@ PVideoFrame __stdcall ColorBalance::GetFrame(int n, IScriptEnvironment* env)
 /* ---------------- plugin entry (AviSynth+ v3) ---------------- */
 const AVS_Linkage* AVS_linkage = nullptr;
 
-extern "C" __declspec(dllexport) const char* __stdcall
+#ifdef _WIN32
+#define CB_AVS_EXPORT extern "C" __declspec(dllexport)
+#else
+#define CB_AVS_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
+
+CB_AVS_EXPORT const char* __stdcall
 AvisynthPluginInit3(IScriptEnvironment* env, const AVS_Linkage* const vectors)
 {
 	AVS_linkage = vectors;
