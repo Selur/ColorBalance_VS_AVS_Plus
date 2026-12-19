@@ -76,8 +76,8 @@ bool ResolveLimited(const ColorBalanceCore& core, const VSMap* props,
               " for range=\"auto\" (supported: 0=full, 1=limited)";
         return true;
     }
-    // Property absent: fall back to the legacy coring default/parameter.
-    return core.fallback_coring();
+    // Property absent: limited (the legacy coring default).
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -310,8 +310,6 @@ struct ParsedParams {
     double adj[9];
     bool keep_luma;
     bool like_gimp;
-    bool fallback_coring;
-    bool range_explicit;
     bool full_range;
     int requested_matrix;
     int requested_range;
@@ -346,12 +344,6 @@ bool ParseParams(const VSMap* in, ParsedParams& p, const VSAPI* vsapi,
     if (!ParseCurveMode(curveRaw.c_str(), p.like_gimp, err))
         return false;
 
-    bool coringDefined = false;
-    bool coringValue = true;
-    if (!ReadBoolOpt(in, "coring", true, coringDefined, coringValue, vsapi, err))
-        return false;
-    p.fallback_coring = coringDefined ? coringValue : true;
-
     std::string matrixRaw;
     GetStringOpt(in, "matrix", "auto", defined, matrixRaw, vsapi);
     if (!ParseMatrixMode(matrixRaw.c_str(), p.requested_matrix, err))
@@ -360,12 +352,9 @@ bool ParseParams(const VSMap* in, ParsedParams& p, const VSAPI* vsapi,
     std::string rangeRaw;
     bool rangeDefined = false;
     GetStringOpt(in, "range", "", rangeDefined, rangeRaw, vsapi);
-    p.range_explicit = rangeDefined;
     if (rangeDefined) {
         if (!ParseRangeMode(rangeRaw.c_str(), p.requested_range, err))
             return false;
-    } else if (coringDefined) {
-        p.requested_range = coringValue ? RANGE_LIMITED : RANGE_FULL;
     } else {
         p.requested_range = RANGE_AUTO;
     }
@@ -383,18 +372,10 @@ bool ParseParams(const VSMap* in, ParsedParams& p, const VSAPI* vsapi,
         p.dither = (int)ditherRaw;
     }
 
-    bool outCamelDefined = false, outCamel = false;
-    bool outSnakeDefined = false, outSnake = false;
-    if (!ReadBoolOpt(in, "outSixteenBit", false, outCamelDefined, outCamel, vsapi, err))
+    bool outDefined = false, out = false;
+    if (!ReadBoolOpt(in, "out_sixteen_bit", false, outDefined, out, vsapi, err))
         return false;
-    if (!ReadBoolOpt(in, "out_sixteen_bit", false, outSnakeDefined, outSnake, vsapi, err))
-        return false;
-    if (outCamelDefined && outSnakeDefined && outCamel != outSnake) {
-        err = "ColorBalance: outSixteenBit and out_sixteen_bit disagree";
-        return false;
-    }
-    p.out_sixteen_bit = outCamelDefined ? outCamel
-                                        : (outSnakeDefined ? outSnake : false);
+    p.out_sixteen_bit = out;
     return true;
 }
 
@@ -513,9 +494,9 @@ void VS_CC ColorBalanceCreate(
 
         const bool isYuv = origFmt.colorFamily == cfYUV;
         // Only pass explicit range_in_s/range_s when the caller pinned the
-        // range (range="full"/"limited" or explicit legacy coring). For
-        // range="auto" leave resize on auto so it reads each frame's
-        // _ColorRange property, matching the core's per-frame resolution.
+        // range (range="full"/"limited"). For range="auto" leave resize on
+        // auto so it reads each frame's _ColorRange property, matching the
+        // core's per-frame resolution.
         const bool knownRange = p.requested_range != RANGE_AUTO;
 
         // Normalize sub-16bit input to 16-bit via the built-in resize plugin.
@@ -561,7 +542,6 @@ void VS_CC ColorBalanceCreate(
         cp.like_gimp = p.like_gimp;
         cp.requested_matrix = p.requested_matrix;
         cp.requested_range = p.requested_range;
-        cp.fallback_coring = p.fallback_coring;
         d->core.Init(cp);
 
         d->node = node;
@@ -593,10 +573,12 @@ void VS_CC ColorBalanceCreate(
             finalNode = down;
         }
 
-        if (vsapi->mapConsumeNode(out, "clip", finalNode, maAppend) != 0) {
-            vsapi->freeNode(finalNode);
+        // mapSetNode does not take ownership: we keep our own reference and
+        // release it below, so the failure path can never double-free the node.
+        const int setErr = vsapi->mapSetNode(out, "clip", finalNode, maAppend);
+        vsapi->freeNode(finalNode);
+        if (setErr != 0)
             fail("ColorBalance: failed to attach the output clip");
-        }
     } catch (const std::exception& e) {
         fail(std::string("ColorBalance: initialization failed: ") + e.what());
     } catch (...) {
@@ -627,9 +609,9 @@ VS_EXTERNAL_API(void) VapourSynthPluginInit2(VSPlugin* plugin, const VSPLUGINAPI
         "rs:float:opt;gs:float:opt;bs:float:opt;"
         "rm:float:opt;gm:float:opt;bm:float:opt;"
         "rh:float:opt;gh:float:opt;bh:float:opt;"
-        "keep_luma:int:opt;curve_mode:data:opt;coring:int:opt;"
+        "keep_luma:int:opt;curve_mode:data:opt;"
         "matrix:data:opt;range:data:opt;dither:int:opt;"
-        "out_sixteen_bit:int:opt;outSixteenBit:int:opt;",
+        "out_sixteen_bit:int:opt;",
         "clip:vnode;",
         ColorBalanceCreate,
         nullptr,

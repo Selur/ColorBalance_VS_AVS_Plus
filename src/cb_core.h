@@ -77,7 +77,6 @@ struct CoreParams {
 	bool like_gimp;
 	int requested_matrix;   // MatrixId
 	int requested_range;    // RangeMode
-	bool fallback_coring;   // range="auto" fallback when _ColorRange is absent
 };
 
 class ColorBalanceCore {
@@ -107,7 +106,6 @@ public:
 	bool like_gimp() const { return like_gimp_; }
 	int requested_matrix() const { return requested_matrix_; }
 	int requested_range() const { return requested_range_; }
-	bool fallback_coring() const { return fallback_coring_; }
 
 private:
 	void Create16BitLookupTables(const CoreParams& params);
@@ -116,7 +114,6 @@ private:
 	bool like_gimp_;
 	int requested_matrix_;
 	int requested_range_;
-	bool fallback_coring_;
 
 	Conversion conversions_[3][2]; // [matrix][0=limited, 1=full], built once
 

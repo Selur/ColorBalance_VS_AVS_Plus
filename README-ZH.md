@@ -16,7 +16,7 @@
 | 矩阵/范围          | 无                           | matrix、range 参数；auto 模式逐帧读取 _Matrix / _ColorRange 帧属性                                                  |
 | RGB keep_luma  | 整数 GIMP HSL 往返（已知舍入/回绕 bug） | 新版 GIMP / FFmpeg vf_colorbalance 浮点亮度保持（H/S 取调整后像素、L 取原始像素）                                            |
 | 降位抖动           | 无                           | dither 参数（0 无 / 1 有序 / 2 Floyd-Steinberg）                                                              |
-| 16bit 输出       | 无（`highcolor` 未完成）          | outSixteenBit 参数，直接返回内核 16bit 平面 clip                                                                  |
+| 16bit 输出       | 无（`highcolor` 未完成）          | out_sixteen_bit 参数，直接返回内核 16bit 平面 clip                                                               |
 | 帧属性            | 无                           | AviSynth+ 用 `copyFrameProps` 透传；VapourSynth 用 `newVideoFrame(..., propSrc, core)` 自动复制全部属性（含 `_Alpha`） |
 | 平台             | x86 / Avisynth 2.5-2.6      | 仅 x64 / Avisynth+ 3.x 与 VapourSynth API R4                                                             |
 | VapourSynth 兼容 | 无                           | API v4 `colorbalance.ColorBalance`                                                                     |
@@ -38,28 +38,27 @@
 
 ```
 ColorBalance(clip, rs, gs, bs, rm, gm, bm, rh, gh, bh,
-             keep_luma, curve_mode, coring, matrix, range, dither, outSixteenBit)
+             keep_luma, curve_mode, matrix, range, dither, out_sixteen_bit)
 ```
 
-| 参数              | 类型     | 默认         | 说明                                                                                                                                                    |
-|-----------------|--------|------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `clip`          | —      | 隐式赋值       | 视频源                                                                                                                                                   |
-| `rs gs bs`      | float  | `0.0`      | 阴影：青 - 红 / 品红 - 绿 / 黄 - 蓝（-100..100）                                                                                                                  |
-| `rm gm bm`      | float  | `0.0`      | 中间调，同上                                                                                                                                                |
-| `rh gh bh`      | float  | `0.0`      | 高光，同上                                                                                                                                                 |
-| `keep_luma`     | bool   | `true`     | 亮度保持。YUV：Y 平面原样拷贝；RGB：GIMP/FFmpeg 浮点 HSL 亮度保持                                                                                                         |
-| `curve_mode`    | string | `gimp`     | gimp 为 GIMP 传递曲线（默认）；cinepaint 为 CinePaint 风格；大小写不敏感，其他值报错                                                                                            |
-| `coring`        | bool   | `true`     | 旧参数：true=limited/TV，false=full。与 range 同时省略时按 range=auto 处理                                                                                           |
-| `matrix`        | string | `auto`     | 601 / 709 / 2020（2020nc）/ auto；大小写不敏感，容忍 bt.709、Rec709 等别名。auto 读 _Matrix：1 转 709，5/6 转 601，9 转 2020nc；2（unspecified，ffms2/LSMASH 常见）与缺失均回退 709；其他值报错 |
-| `range`         | string | 见 `coring` | auto / full / limited（别名 pc/tv/video/mpeg/jpeg）。auto 读 _ColorRange：0 转 full，1 转 limited；缺失回退 coring 值（默认 limited）                                     |
-| `dither`        | int    | `1`        | 仅降位生效：0 无 / 1 有序 / 2 Floyd-Steinberg；越界报错                                                                                                             |
-| `outSixteenBit` | bool   | `false`    | true 时直接返回 16bit 平面 clip（YUV420/422/444P16、RGBP16、RGBAP16），跳过降位深与打包还原。VapourSynth 同时接受 `out_sixteen_bit` 别名；两者同时给出且不一致时报错                             |
+| 参数                | 类型     | 默认      | 说明                                                                                                                                                    |
+|-------------------|--------|---------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `clip`            | —      | 隐式赋值    | 视频源                                                                                                                                                   |
+| `rs gs bs`        | float  | `0.0`   | 阴影：青 - 红 / 品红 - 绿 / 黄 - 蓝（-100..100）                                                                                                                  |
+| `rm gm bm`        | float  | `0.0`   | 中间调，同上                                                                                                                                                |
+| `rh gh bh`        | float  | `0.0`   | 高光，同上                                                                                                                                                 |
+| `keep_luma`       | bool   | `true`  | 亮度保持。YUV：Y 平面原样拷贝；RGB：GIMP/FFmpeg 浮点 HSL 亮度保持                                                                                                         |
+| `curve_mode`      | string | `gimp`  | gimp 为 GIMP 传递曲线（默认）；cinepaint 为 CinePaint 风格；大小写不敏感，其他值报错                                                                                            |
+| `matrix`          | string | `auto`  | 601 / 709 / 2020（2020nc）/ auto；大小写不敏感，容忍 bt.709、Rec709 等别名。auto 读 _Matrix：1 转 709，5/6 转 601，9 转 2020nc；2（unspecified，ffms2/LSMASH 常见）与缺失均回退 709；其他值报错 |
+| `range`           | string | `auto`  | auto / full / limited（别名 pc/tv/video/mpeg/jpeg）。auto 读 _ColorRange：0 转 full，1 转 limited；缺失回退 limited                                                  |
+| `dither`          | int    | `1`     | 仅降位生效：0 无 / 1 有序 / 2 Floyd-Steinberg；越界报错                                                                                                             |
+| `out_sixteen_bit` | bool   | `false` | true 时直接返回 16bit 平面 clip（YUV420/422/444P16、RGBP16、RGBAP16），跳过降位深与打包还原；升位步骤携带解析后的范围，输出保留 `_ColorRange`（limited 仍为 limited），RGB 标记为 full                                                                  |
 
 ### VapourSynth 支持
 
 同 DLL 可由 VapourSynth API R4 加载，提供插件 ID `com.github.colorbalancefilter.colorbalance`、命名空间 `colorbalance` 与函数 `ColorBalance`。参数名使用蛇形命名，默认值与语义同 AviSynth+，用法见下文示例。
 
-- **输入/输出：** 默认保持输入格式与位深；非 16bit 转换经由内置 `resize.Point` 链完成；`dither` 0/1/2 映射为 resize 的 `none`/`ordered`/`error_diffusion`（升位恒用 `none`）。YUV 的显式 `range`/`coring` 传递为 `range_in_s`/`range_s`；`range="auto"` 让 `resize` 逐帧读取 `_ColorRange` 属性。
+- **输入/输出：** 默认保持输入格式与位深；非 16bit 转换经由内置 `resize.Point` 链完成；`dither` 0/1/2 映射为 resize 的 `none`/`ordered`/`error_diffusion`（升位恒用 `none`）。YUV 的显式 `range` 传递为 `range_in_s`/`range_s`；`range="auto"` 让 `resize` 逐帧读取 `_ColorRange` 属性。
 - **行为：** RGB 平面顺序为 VapourSynth 标准的 `0=R, 1=G, 2=B`；Alpha 经 `_Alpha` 帧属性保留；`keep_luma`、逐帧 `_Matrix`/`_ColorRange` 解析与全部数学运算与 AviSynth+ 前端逐位共用。滤镜运行在 `fmParallel`。
 
 ### 示例
@@ -73,11 +72,11 @@ ColorBalance(clip)
 # 命名参数写法（参数名见签名）
 ColorBalance(clip, rm=50.0, matrix="709", range="limited")
 
-# 显式 BT.709 + limited（旧 coring 形式），中间调加绿
-ColorBalance(clip, 0,0,0, 0,50,0, 0,0,0, true, "gimp", true, "709")
+# 显式 BT.709 + limited，中间调加绿
+ColorBalance(clip, 0,0,0, 0,50,0, 0,0,0, true, "gimp", "709", "limited")
 
 # 显式 BT.2020 full、无抖动、直接输出 16bit RGBP16/RGBAP16
-ColorBalance(clip, 0,0,0, 0,50,0, 0,0,0, true, "gimp", false, "2020", "full", 0, true)
+ColorBalance(clip, 0,0,0, 0,50,0, 0,0,0, true, "gimp", "2020", "full", 0, true)
 ```
 
 ```python
@@ -107,7 +106,7 @@ MSVC x64 C++17 一键构建（`/std:c++17`；默认使用 VS 2022 Community 的 
 
 **AviSynth+ 测试程序（可选）**
 ```
-cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp /Fe:TestHarness2.exe /link avisynth.lib
+cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp src\cb_core.cpp /Fe:TestHarness2.exe /link avisynth.lib
 TestHarness2.exe ColorBalance_x64.dll
 ```
 > 可选，需要本目录的 `avisynth.lib`，由 `avisynth.def` 生成
@@ -121,16 +120,16 @@ python TestVSConsistency.vpy path\to\ColorBalance_x64.dll
 
 ## 测试
 
-### AviSynth+ 测试程序（TestHarness2.cpp，278 项）
+### AviSynth+ 测试程序（TestHarness2.cpp，273 项）
 
 对 Avisynth+ 真实核心做端到端验证，覆盖：
 
 - 数值精确性：16bit 各布局与 8bit 打包恒等往返（容差 ≤±2 LSB，全部 65536 个中性灰码值 ≤±1），RGB48/RGB64 精确一致；参考镜像逐运算对比（容差 0）
 - `keep_luma`：YUV 的 Y 平面恒等、RGB HSL L 保持、achromatic 分支
 - 参数解析与报错：矩阵/范围别名、非法值、显式参数覆盖帧属性、auto 回退规则
-- 包络层：输出格式/位深与输入一致、`outSixteenBit`、帧属性透传、`dither` 接受与越界报错、拒绝项、`curve_mode` 实例隔离性
+- 包络层：输出格式/位深与输入一致、`out_sixteen_bit`、帧属性透传、`dither` 接受与越界报错、拒绝项、`curve_mode` 实例隔离性
 
-### VapourSynth 测试脚本（TestVSConsistency.vpy，1455 项检查）
+### VapourSynth 测试脚本（TestVSConsistency.vpy，1377 项检查）
 
 对刚构建的 `ColorBalance_x64.dll` 运行 `python TestVSConsistency.vpy`：
 

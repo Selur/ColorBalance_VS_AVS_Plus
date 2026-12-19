@@ -16,7 +16,7 @@ A dual-host filter imitating GIMP's "Colors / Color Balance" tool. Both hosts sh
 | Matrix/range      | None                                                          | `matrix`, `range` parameters; `auto` mode reads `_Matrix` / `_ColorRange` frame properties per frame                                      |
 | RGB keep_luma     | Integer GIMP HSL round-trip (known rounding/wrap-around bugs) | New GIMP / FFmpeg `vf_colorbalance` floating-point lightness preservation (H/S from adjusted pixel, L from original pixel)                |
 | Down-dither       | None                                                          | `dither` parameter (`0` none / `1` ordered / `2` Floyd-Steinberg)                                                                         |
-| 16-bit output     | None (`highcolor` was unfinished)                             | `outSixteenBit` parameter; returns kernel 16-bit planar clip directly                                                                     |
+| 16-bit output     | None (`highcolor` was unfinished)                             | `out_sixteen_bit` parameter; returns kernel 16-bit planar clip directly                                                                  |
 | Frame properties  | None                                                          | AviSynth+: `copyFrameProps` pass-through; VapourSynth: `newVideoFrame(..., propSrc, core)` auto-copies all properties (incl. `_Alpha`)    |
 | Platform          | x86 / Avisynth 2.5-2.6                                        | x64 only / Avisynth+ 3.x and VapourSynth API R4                                                                                           |
 | VapourSynth compat| None                                                          | API v4 `colorbalance.ColorBalance`                                                                                                        |
@@ -38,28 +38,27 @@ A dual-host filter imitating GIMP's "Colors / Color Balance" tool. Both hosts sh
 
 ```
 ColorBalance(clip, rs, gs, bs, rm, gm, bm, rh, gh, bh,
-             keep_luma, curve_mode, coring, matrix, range, dither, outSixteenBit)
+             keep_luma, curve_mode, matrix, range, dither, out_sixteen_bit)
 ```
 
-| Parameter       | Type   | Default      | Description                                                                                                                                                                                                                                                         |
-|-----------------|--------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `clip`          | —      | implicit     | Video source                                                                                                                                                                                                                                                        |
-| `rs gs bs`      | float  | `0.0`        | Shadows: cyan-red / magenta-green / yellow-blue (-100..100)                                                                                                                                                                                                         |
-| `rm gm bm`      | float  | `0.0`        | Midtones, same as above                                                                                                                                                                                                                                             |
-| `rh gh bh`      | float  | `0.0`        | Highlights, same as above                                                                                                                                                                                                                                           |
-| `keep_luma`     | bool   | `true`       | Lightness preservation. YUV: Y plane copied as-is; RGB: GIMP/FFmpeg floating-point HSL lightness preservation                                                                                                                                                    |
-| `curve_mode`    | string | `gimp`       | `gimp` = GIMP transfer curve (default); `cinepaint` = CinePaint style; case-insensitive; other values throw                                                                                                                                                    |
-| `coring`        | bool   | `true`       | Legacy parameter: `true`=limited/TV, `false`=full. When omitted together with `range`, handled as `range=auto`                                                                                                                                                  |
-| `matrix`        | string | `auto`       | `601` / `709` / `2020` (`2020nc`) / `auto`; case-insensitive, tolerates aliases such as `bt.709`, `Rec709`. `auto` reads `_Matrix`: `1`→709, `5/6`→601, `9`→2020nc; `2` (unspecified, common in ffms2/LSMASH) and missing both fall back to 709; other values throw |
-| `range`         | string | see `coring` | `auto` / `full` / `limited` (aliases `pc/tv/video/mpeg/jpeg`). `auto` reads `_ColorRange`: `0`→full, `1`→limited; missing falls back to `coring` value (default limited)                                                                                        |
-| `dither`        | int    | `1`          | Down-conversion only: `0` none / `1` ordered / `2` Floyd-Steinberg; out-of-range throws                                                                                                                                                                            |
-| `outSixteenBit` | bool   | `false`      | `true` → returns a 16-bit planar clip directly (`YUV420/422/444P16`, `RGBP16`, `RGBAP16`), skipping bit-depth reduction and packing restoration. VapourSynth also accepts the `out_sixteen_bit` alias; throws if both are given and disagree                 |
+| Parameter         | Type   | Default  | Description                                                                                                                                                                                                                                                         |
+|-------------------|--------|----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `clip`            | —      | implicit | Video source                                                                                                                                                                                                                                                        |
+| `rs gs bs`        | float  | `0.0`    | Shadows: cyan-red / magenta-green / yellow-blue (-100..100)                                                                                                                                                                                                         |
+| `rm gm bm`        | float  | `0.0`    | Midtones, same as above                                                                                                                                                                                                                                             |
+| `rh gh bh`        | float  | `0.0`    | Highlights, same as above                                                                                                                                                                                                                                           |
+| `keep_luma`       | bool   | `true`   | Lightness preservation. YUV: Y plane copied as-is; RGB: GIMP/FFmpeg floating-point HSL lightness preservation                                                                                                                                                       |
+| `curve_mode`      | string | `gimp`   | `gimp` = GIMP transfer curve (default); `cinepaint` = CinePaint style; case-insensitive; other values throw                                                                                                                                                         |
+| `matrix`          | string | `auto`   | `601` / `709` / `2020` (`2020nc`) / `auto`; case-insensitive, tolerates aliases such as `bt.709`, `Rec709`. `auto` reads `_Matrix`: `1`→709, `5/6`→601, `9`→2020nc; `2` (unspecified, common in ffms2/LSMASH) and missing both fall back to 709; other values throw |
+| `range`           | string | `auto`   | `auto` / `full` / `limited` (aliases `pc/tv/video/mpeg/jpeg`). `auto` reads `_ColorRange`: `0`→full, `1`→limited; missing falls back to limited                                                                                                                     |
+| `dither`          | int    | `1`      | Down-conversion only: `0` none / `1` ordered / `2` Floyd-Steinberg; out-of-range throws                                                                                                                                                                             |
+| `out_sixteen_bit` | bool   | `false`  | `true` → returns a 16-bit planar clip directly (`YUV420/422/444P16`, `RGBP16`, `RGBAP16`), skipping bit-depth reduction and packing restoration; the upscaling step carries the resolved range, so the output keeps its `_ColorRange` (limited stays limited) and RGB is tagged full                                              |
 
 ### VapourSynth support
 
 The same DLL can be loaded from VapourSynth API R4, providing plugin ID `com.github.colorbalancefilter.colorbalance`, namespace `colorbalance` and function `ColorBalance`. Parameter names use snake_case, with defaults and semantics identical to AviSynth+; see the examples below for usage.
 
-- **Input/output:** By default keeps the input format and bit depth; non-16-bit conversion is done via the built-in `resize.Point` chain; `dither` 0/1/2 maps to resize's `none`/`ordered`/`error_diffusion` (always `none` when upscaling). Explicit `range`/`coring` for YUV is passed as `range_in_s`/`range_s`; `range="auto"` lets `resize` read `_ColorRange` per frame.
+- **Input/output:** By default keeps the input format and bit depth; non-16-bit conversion is done via the built-in `resize.Point` chain; `dither` 0/1/2 maps to resize's `none`/`ordered`/`error_diffusion` (always `none` when upscaling). Explicit `range` for YUV is passed as `range_in_s`/`range_s`; `range="auto"` lets `resize` read `_ColorRange` per frame.
 - **Behavior:** RGB plane order follows the VapourSynth standard `0=R, 1=G, 2=B`; Alpha is preserved via the `_Alpha` frame property; `keep_luma`, per-frame `_Matrix`/`_ColorRange` parsing and all math operations are shared bit-for-bit with the AviSynth+ frontend. The filter runs under `fmParallel`.
 
 ### Examples
@@ -73,11 +72,11 @@ ColorBalance(clip)
 # Named-parameter form (names as in signature)
 ColorBalance(clip, rm=50.0, matrix="709", range="limited")
 
-# Explicit BT.709 + limited (legacy coring form), add green to midtones
-ColorBalance(clip, 0,0,0, 0,50,0, 0,0,0, true, "gimp", true, "709")
+# Explicit BT.709 + limited, add green to midtones
+ColorBalance(clip, 0,0,0, 0,50,0, 0,0,0, true, "gimp", "709", "limited")
 
 # Explicit BT.2020 full, no dither, directly output 16-bit RGBP16/RGBAP16
-ColorBalance(clip, 0,0,0, 0,50,0, 0,0,0, true, "gimp", false, "2020", "full", 0, true)
+ColorBalance(clip, 0,0,0, 0,50,0, 0,0,0, true, "gimp", "2020", "full", 0, true)
 ```
 
 ```python
@@ -107,7 +106,7 @@ One-click MSVC x64 C++17 build (`/std:c++17`; uses VS 2022 Community's `vcvars64
 
 **AviSynth+ test program (optional)**
 ```
-cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp /Fe:TestHarness2.exe /link avisynth.lib
+cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp src\cb_core.cpp /Fe:TestHarness2.exe /link avisynth.lib
 TestHarness2.exe ColorBalance_x64.dll
 ```
 > Optional; requires `avisynth.lib` in this directory, generated from `avisynth.def`
@@ -121,16 +120,16 @@ python TestVSConsistency.vpy path\to\ColorBalance_x64.dll
 
 ## Tests
 
-### AviSynth+ test program (TestHarness2.cpp, 278 items)
+### AviSynth+ test program (TestHarness2.cpp, 273 items)
 
 End-to-end verification against the real Avisynth+ core, covering:
 
 - Numerical accuracy: identity round-trips for 16-bit layouts and 8-bit packed formats (tolerance ≤±2 LSB; all 65536 neutral-gray code values ≤±1), exact match for RGB48/RGB64; operation-by-operation comparison against reference mirrors (tolerance 0)
 - `keep_luma`: Y-plane identity for YUV, RGB HSL L preservation, achromatic branch
 - Parameter parsing and errors: matrix/range aliases, invalid values, explicit parameters overriding frame properties, auto fallback rules
-- Wrapper layer: output format/bit depth matches input, `outSixteenBit`, frame-property pass-through, `dither` acceptance and out-of-range errors, rejected items, `curve_mode` instance isolation
+- Wrapper layer: output format/bit depth matches input, `out_sixteen_bit`, frame-property pass-through, `dither` acceptance and out-of-range errors, rejected items, `curve_mode` instance isolation
 
-### VapourSynth test script (TestVSConsistency.vpy, 1455 checks)
+### VapourSynth test script (TestVSConsistency.vpy, 1377 checks)
 
 Run `python TestVSConsistency.vpy` against the just-built `ColorBalance_x64.dll`:
 

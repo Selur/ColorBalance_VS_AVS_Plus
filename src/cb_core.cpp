@@ -236,20 +236,15 @@ bool ParseCurveMode(const char* s, bool& out, std::string& err)
 // Core instance
 // ---------------------------------------------------------------------------
 
+// Default constructor only sets safe fallback scalars. Init(params) must be
+// called before GetConversion/Process* are used; both front ends call it
+// immediately after construction, so no redundant memset/matrix work happens.
 ColorBalanceCore::ColorBalanceCore()
 	: preserve_luminosity_(true),
 	  like_gimp_(true),
 	  requested_matrix_(MATRIX_AUTO),
-	  requested_range_(RANGE_AUTO),
-	  fallback_coring_(true)
+	  requested_range_(RANGE_AUTO)
 {
-	memset(r16_lookup_, 0, sizeof(r16_lookup_));
-	memset(g16_lookup_, 0, sizeof(g16_lookup_));
-	memset(b16_lookup_, 0, sizeof(b16_lookup_));
-	for (int m = 0; m < 3; ++m) {
-		conversions_[m][0] = MakeConversion(kMatrixParams[m], true);
-		conversions_[m][1] = MakeConversion(kMatrixParams[m], false);
-	}
 }
 
 void ColorBalanceCore::Init(const CoreParams& params)
@@ -258,7 +253,6 @@ void ColorBalanceCore::Init(const CoreParams& params)
 	like_gimp_ = params.like_gimp;
 	requested_matrix_ = params.requested_matrix;
 	requested_range_ = params.requested_range;
-	fallback_coring_ = params.fallback_coring;
 	for (int m = 0; m < 3; ++m) {
 		conversions_[m][0] = MakeConversion(kMatrixParams[m], true);
 		conversions_[m][1] = MakeConversion(kMatrixParams[m], false);

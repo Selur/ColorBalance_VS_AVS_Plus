@@ -25,14 +25,14 @@ class ColorBalance : public GenericVideoFilter
 	bool GetIntProp(const PVideoFrame& src, IScriptEnvironment* env,
 					const char* key, int64_t& value) const;
 	int  ResolveMatrixId(const PVideoFrame& src, IScriptEnvironment* env) const;
-	bool ResolveCoring(const PVideoFrame& src, IScriptEnvironment* env) const;
+	bool ResolveLimited(const PVideoFrame& src, IScriptEnvironment* env) const;
 
 public:
 	ColorBalance(PClip _child,
 				double rs, double gs, double bs, // shadows
 				double rm, double gm, double bm, // midtones
 				double rh, double gh, double bh, // highlights
-				bool keep_luma, const char* curve_mode_str, bool coring_param,
+				bool keep_luma, const char* curve_mode_str,
 				const char* matrix_str, int range_mode,
 				IScriptEnvironment* env);
 
@@ -137,34 +137,31 @@ AVSValue __cdecl ColorBalance::Create(AVSValue args, void* user_data, IScriptEnv
 	const bool keep_luma = args[10].AsBool(true);
 	// curve_mode omitted -> "gimp" (old clone_gimp=true default)
 	const char* curve_mode_str = args[11].Defined() ? args[11].AsString() : "gimp";
-	const bool coring_param = args[12].AsBool(true);
 
 	// matrix omitted -> "auto" (frame property driven, BT.709 fallback)
-	const char* matrix_str = args[13].Defined() ? args[13].AsString() : "auto";
+	const char* matrix_str = args[12].Defined() ? args[12].AsString() : "auto";
 
-	// range explicit -> use it; else explicit legacy coring -> limited/full;
-	// else both omitted -> auto from _ColorRange (fallback limited).
+	// range omitted -> "auto" (_ColorRange driven, limited fallback).
 	int range_mode;
-	if (args[14].Defined()) {
+	if (args[13].Defined()) {
 		std::string perr;
-		if (!ParseRangeMode(args[14].AsString(), range_mode, perr))
+		if (!ParseRangeMode(args[13].AsString(), range_mode, perr))
 			env->ThrowError("%s", perr.c_str());
-	} else if (args[12].Defined())
-		range_mode = coring_param ? RANGE_LIMITED : RANGE_FULL;
-	else
+	} else {
 		range_mode = RANGE_AUTO;
+	}
 
 	// Scale-down dither: 0 = none, 1 = ordered (default), 2 = Floyd-Steinberg.
 	// ConvertBitsDepth takes the ConvertBits convention (-1/0/1).
 	int dither = 1;
-	if (args[15].Defined()) {
-		dither = args[15].AsInt(1);
+	if (args[14].Defined()) {
+		dither = args[14].AsInt(1);
 		if (dither < 0 || dither > 2)
 			env->ThrowError("ColorBalance: dither must be 0 (none), 1 (ordered) or 2 (Floyd-Steinberg)");
 	}
 
-	// outSixteenBit=true: return the core's 16bit planar clip directly.
-	const bool out_sixteen_bit = args[16].AsBool(false);
+	// out_sixteen_bit=true: return the core's 16bit planar clip directly.
+	const bool out_sixteen_bit = args[15].AsBool(false);
 
 	// Packed input becomes planar first: the core is planar-only, and packed
 	// YUY2 cannot leave 8bit samples.
@@ -181,32 +178,37 @@ AVSValue __cdecl ColorBalance::Create(AVSValue args, void* user_data, IScriptEnv
 	else if (was_rgb32 || was_rgb64)
 		clip = InvokeCoreClip(env, "ConvertToPlanarRGBA", AVSValue(clip));
 
+	// An explicitly pinned YUV range (range="full"/"limited") is passed to
+	// ConvertBits as fulls/fulld in BOTH directions, so full-range data is
+	// scaled full-to-full up and down instead of being compressed by the
+	// limited-range default (RGB is always full-scale; the core ignores range
+	// for RGB anyway). range="auto" leaves ConvertBits at its default.
+	const bool known_range = orig_vi.IsYUV() && range_mode != RANGE_AUTO;
+	const bool full_range = range_mode == RANGE_FULL;
+
 	// Scale anything below 16 bits up (dithering is meaningless when scaling up).
-	// An explicitly known YUV range is passed to ConvertBits as fulls/fulld so
-	// full-range data is not compressed into the limited-range convention
-	// (RGB is always full-scale; the core ignores range for RGB anyway).
-	if (clip->GetVideoInfo().BitsPerComponent() < 16) {
-		const bool known_range = clip->GetVideoInfo().IsYUV() && range_mode != RANGE_AUTO;
-		clip = ConvertBitsDepth(env, clip, 16, -1, known_range, range_mode == RANGE_FULL);
-	}
+	if (clip->GetVideoInfo().BitsPerComponent() < 16)
+		clip = ConvertBitsDepth(env, clip, 16, -1, known_range, full_range);
 
 	PClip out = new ColorBalance(clip,
 							args[1].AsFloat(0.0), args[2].AsFloat(0.0), args[3].AsFloat(0.0),
 							args[4].AsFloat(0.0), args[5].AsFloat(0.0), args[6].AsFloat(0.0),
 							args[7].AsFloat(0.0), args[8].AsFloat(0.0), args[9].AsFloat(0.0),
-							keep_luma, curve_mode_str, coring_param,
+							keep_luma, curve_mode_str,
 							matrix_str, range_mode,
 							env);
 
-	// outSixteenBit=true: keep the 16bit planar output directly without
+	// out_sixteen_bit=true: keep the 16bit planar output directly without
 	// scaling back down or re-packing (YUY2/RGB24/RGB32 are 8bit only;
 	// RGB48/RGB64 also come back as RGBP16/RGBAP16).
 	if (out_sixteen_bit)
 		return out;
 
-	// Back to the caller's bit depth, then to the original packing.
+	// Back to the caller's bit depth, then to the original packing. The same
+	// known-range flag is reused here so a full-range source scales
+	// full-to-full on the way down as well.
 	if (orig_bpc < 16)
-		out = ConvertBitsDepth(env, out, orig_bpc, dither - 1);
+		out = ConvertBitsDepth(env, out, orig_bpc, dither - 1, known_range, full_range);
 
 	if (was_yuy2)
 		out = InvokeCoreClip(env, "ConvertToYUY2", AVSValue(out));
@@ -226,7 +228,7 @@ ColorBalance::ColorBalance(PClip _child,
 						double rs, double gs, double bs, // shadows
 						double rm, double gm, double bm, // midtones
 						double rh, double gh, double bh, // highlights
-						bool keep_luma, const char* curve_mode_str, bool coring_param,
+						bool keep_luma, const char* curve_mode_str,
 						const char* matrix_str, int range_mode,
 						IScriptEnvironment* env): GenericVideoFilter(_child)
 {
@@ -267,7 +269,6 @@ ColorBalance::ColorBalance(PClip _child,
 	params.like_gimp = like_gimp;
 	params.requested_matrix = requested_matrix;
 	params.requested_range = range_mode;
-	params.fallback_coring = coring_param;
 	core.Init(params);
 
 	// Frame properties exist since AviSynth+ interface v8 (3.6.0).
@@ -315,7 +316,7 @@ int ColorBalance::ResolveMatrixId(const PVideoFrame& src, IScriptEnvironment* en
 	return MATRIX_709;
 }
 
-bool ColorBalance::ResolveCoring(const PVideoFrame& src, IScriptEnvironment* env) const
+bool ColorBalance::ResolveLimited(const PVideoFrame& src, IScriptEnvironment* env) const
 {
 	if (core.requested_range() == RANGE_LIMITED) return true;
 	if (core.requested_range() == RANGE_FULL) return false;
@@ -328,8 +329,8 @@ bool ColorBalance::ResolveCoring(const PVideoFrame& src, IScriptEnvironment* env
 						"(supported: 0=full, 1=limited)",
 						(int)r);
 	}
-	// Property absent: fall back to the legacy coring default/parameter.
-	return core.fallback_coring();
+	// Property absent: limited (the legacy coring default).
+	return true;
 }
 
 PVideoFrame __stdcall ColorBalance::GetFrame(int n, IScriptEnvironment* env)
@@ -339,8 +340,8 @@ PVideoFrame __stdcall ColorBalance::GetFrame(int n, IScriptEnvironment* env)
 
 	if (vi.IsYUV()) {
 		const int matrix_id = ResolveMatrixId(src, env);
-		const bool coring = ResolveCoring(src, env);
-		const Conversion& cv = core.GetConversion(matrix_id, coring);
+		const bool limited = ResolveLimited(src, env);
+		const Conversion& cv = core.GetConversion(matrix_id, limited);
 
 		PlaneRO in[3] = {
 			{ (const uint16_t*)src->GetReadPtr(PLANAR_Y), src->GetPitch(PLANAR_Y) >> 1 },
@@ -407,7 +408,7 @@ AvisynthPluginInit3(IScriptEnvironment* env, const AVS_Linkage* const vectors)
 {
 	AVS_linkage = vectors;
 	env->AddFunction("ColorBalance",
-		"c[rs]f[gs]f[bs]f[rm]f[gm]f[bm]f[rh]f[gh]f[bh]f[keep_luma]b[curve_mode]s[coring]b[matrix]s[range]s[dither]i[outSixteenBit]b",
+		"c[rs]f[gs]f[bs]f[rm]f[gm]f[bm]f[rh]f[gh]f[bh]f[keep_luma]b[curve_mode]s[matrix]s[range]s[dither]i[out_sixteen_bit]b",
 		ColorBalance::Create, 0);
 	return "'ColorBalance' 16bit YUV/RGB plugin (BT.601/709/2020nc, auto frame props, any input bit depth)";
 }

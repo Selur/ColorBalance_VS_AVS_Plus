@@ -1,9 +1,10 @@
-// TestHarness2.cpp - end-to-end test for the ColorBalance plugin (v0.7)
+﻿// TestHarness2.cpp - end-to-end test for the ColorBalance plugin (v0.7)
 // against a real Avisynth+ core (CreateScriptEnvironment2 + plugin Init3 + Invoke).
 // Build (MSVC x64):  cl /nologo /EHsc /O2 /W3 /utf-8 TestHarness2.cpp /Fe:TestHarness2.exe /link avisynth.lib
 // Run:  TestHarness2.exe ColorBalance_x64.dll
 #include <windows.h>
 #include "avisynth.h"
+#include "src/cb_core.h"   // for the T22b ProcessYUV odd-dimension unit test
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -196,19 +197,18 @@ static FakeClip* make_clip(IScriptEnvironment2* env, int pixel_type, int w, int 
 /* run ColorBalance on a child clip; returns the filtered clip (leaked on purpose) */
 static const int DITHER_UNSET = INT_MIN;
 static PClip run_filter(IScriptEnvironment2* env, IClip* child, double adj[9],
-						bool keep_luma, bool clone_gimp, bool coring, const char* matrix,
+						bool keep_luma, bool clone_gimp, const char* matrix,
 						const char* range = nullptr, int dither = DITHER_UNSET, bool out16 = false) {
-	AVSValue argv[17];
+	AVSValue argv[16];
 	argv[0] = AVSValue(child);
 	for (int i = 0; i < 9; i++) argv[1 + i] = AVSValue(adj[i]);
 	argv[10] = AVSValue(keep_luma);
 	argv[11] = AVSValue(clone_gimp ? "gimp" : "cinepaint"); // curve_mode string
-	argv[12] = AVSValue(coring);
-	argv[13] = AVSValue(matrix);
-	int argc = 14;
-	if (range) { argv[14] = AVSValue(range); argc = 15; }
-	if (dither != DITHER_UNSET) { argv[15] = AVSValue(dither); argc = 16; }
-	if (out16) { argv[16] = AVSValue(true); argc = 17; }
+	argv[12] = AVSValue(matrix);
+	int argc = 13;
+	if (range) { argv[13] = AVSValue(range); argc = 14; }
+	if (dither != DITHER_UNSET) { argv[14] = AVSValue(dither); argc = 15; }
+	if (out16) { argv[15] = AVSValue(true); argc = 16; }
 	AVSValue out = env->Invoke("ColorBalance", AVSValue(argv, argc));
 	CHECK(out.IsClip(), "ColorBalance returned a clip");
 	return out.IsClip() ? out.AsClip() : PClip();
@@ -436,7 +436,7 @@ static int real_main(int argc, char** argv) {
 		write_plane8(c8->frame, PLANAR_U, u8, W / 2, H / 2);
 		write_plane8(c8->frame, PLANAR_V, v8, W / 2, H / 2);
 
-		PClip f = run_filter(env, c8, zero, false, true, true, "601");
+		PClip f = run_filter(env, c8, zero, false, true, "601");
 		const VideoInfo ovi = f->GetVideoInfo();
 		CHECK(ovi.BitsPerComponent() == 8, "8-bit YV12 output stays 8-bit");
 		CHECK(ovi.pixel_type == VideoInfo::CS_YV12, "8-bit YV12 output stays YV12");
@@ -452,7 +452,7 @@ static int real_main(int argc, char** argv) {
 		CHECK(ey <= 2 && eu <= 2 && ev <= 2, "8-bit YV12 identity round-trip within 2 LSB");
 
 		// A real adjustment must change the 8-bit output.
-		PClip f2 = run_filter(env, c8, red, false, true, true, "601");
+		PClip f2 = run_filter(env, c8, red, false, true, "601");
 		PVideoFrame o2 = f2->GetFrame(0, env);
 		static uint8_t oy2[H * W];
 		read_plane8(o2, PLANAR_Y, oy2, W, H);
@@ -468,7 +468,7 @@ static int real_main(int argc, char** argv) {
 		for (size_t i = 0; i < sizeof(bad_types) / sizeof(bad_types[0]); ++i) {
 			FakeClip* cb = make_clip(env, bad_types[i], W, H);
 			bool threw = false;
-			try { run_filter(env, cb, zero, true, true, true, "601"); } catch (...) { threw = true; }
+			try { run_filter(env, cb, zero, true, true, "601"); } catch (...) { threw = true; }
 			if (!threw) printf("  type 0x%x was not rejected\n", bad_types[i]);
 			CHECK(threw, "unsupported pixel type rejected (grayscale/YUVA/float)");
 		}
@@ -481,7 +481,7 @@ static int real_main(int argc, char** argv) {
 		for (int i = 0; i < H * W; i++) { rr[i] = (uint16_t)((i * 7919) & 0xFFFF); gg[i] = (uint16_t)((i * 104729) & 0xFFFF); bb[i] = (uint16_t)((i * 15485863) & 0xFFFF); aa[i] = 0xBEEF; }
 		set_rgb48(c->frame, rr, gg, bb, NULL, W, H);
 		set_prop_int(env, c->frame, "_TestTag", 4711);
-		PClip f = run_filter(env, c, zero, true, true, true, "601");
+		PClip f = run_filter(env, c, zero, true, true, "601");
 		PVideoFrame o = f->GetFrame(0, env);
 		CHECK(cmp_plane(o, PLANAR_R, rr, W, H, 0, "RGB48 identity R"), "RGB48 identity R exact");
 		CHECK(cmp_plane(o, PLANAR_G, gg, W, H, 0, "RGB48 identity G"), "RGB48 identity G exact");
@@ -491,7 +491,7 @@ static int real_main(int argc, char** argv) {
 
 		FakeClip* ca = make_clip(env, VideoInfo::CS_RGBAP16, W, H);
 		set_rgb48(ca->frame, rr, gg, bb, aa, W, H);
-		PClip fa = run_filter(env, ca, zero, true, true, true, "601");
+		PClip fa = run_filter(env, ca, zero, true, true, "601");
 		PVideoFrame oa = fa->GetFrame(0, env);
 		CHECK(cmp_plane(oa, PLANAR_A, aa, W, H, 0, "RGBA alpha copy"), "planar RGBA alpha plane copied exactly");
 	}
@@ -503,7 +503,7 @@ static int real_main(int argc, char** argv) {
 		static uint16_t rr[H * W], gg[H * W], bb[H * W];
 		for (int i = 0; i < H * W; i++) { rr[i] = (uint16_t)((i * 7919) & 0xFFFF); gg[i] = (uint16_t)((i * 104729) & 0xFFFF); bb[i] = (uint16_t)((i * 15485863) & 0xFFFF); }
 		set_rgb48(c->frame, rr, gg, bb, NULL, W, H);
-		PClip f = run_filter(env, c, red, false, true, true, "601");
+		PClip f = run_filter(env, c, red, false, true, "601");
 		PVideoFrame o = f->GetFrame(0, env);
 		static uint16_t rl[65536], gl[65536], bl[65536];
 		ref_build_lut(red, true, rl, gl, bl);
@@ -518,13 +518,13 @@ static int real_main(int argc, char** argv) {
 	{
 		FakeClip* c = make_clip(env, VideoInfo::CS_YUV420P16, W, H);
 		set_yuv420(c->frame, uy, uu, uv, W, H);
-		PClip f1 = run_filter(env, c, zero, true, true, true, "601");   // keep_luma
+		PClip f1 = run_filter(env, c, zero, true, true, "601");   // keep_luma
 		PVideoFrame o1 = f1->GetFrame(0, env);
 		CHECK(cmp_plane(o1, PLANAR_Y, uy, W, H, 0, "YUV420 keep_luma Y"), "keep_luma: Y plane untouched (exact)");
 		CHECK(cmp_plane(o1, PLANAR_U, uu, W / 2, H / 2, 2, "YUV420 keep_luma U"), "keep_luma: U within tol 2");
 		CHECK(cmp_plane(o1, PLANAR_V, uv, W / 2, H / 2, 2, "YUV420 keep_luma V"), "keep_luma: V within tol 2");
 
-		PClip f2 = run_filter(env, c, zero, false, true, true, "601");  // full re-encode
+		PClip f2 = run_filter(env, c, zero, false, true, "601");  // full re-encode
 		PVideoFrame o2 = f2->GetFrame(0, env);
 		CHECK(cmp_plane(o2, PLANAR_Y, uy, W, H, 2, "YUV420 identity Y"), "identity: Y within tol 2");
 		CHECK(cmp_plane(o2, PLANAR_U, uu, W / 2, H / 2, 2, "YUV420 identity U"), "identity: U within tol 2");
@@ -535,7 +535,7 @@ static int real_main(int argc, char** argv) {
 	{
 		FakeClip* c = make_clip(env, VideoInfo::CS_YUV420P16, W, H);
 		set_yuv420(c->frame, uy, uu, uv, W, H);
-		PClip f = run_filter(env, c, red, false, true, true, "601");
+		PClip f = run_filter(env, c, red, false, true, "601");
 		PVideoFrame o = f->GetFrame(0, env);
 		static uint16_t dy[H * W], du2[(H / 2) * (W / 2)], dv2[(H / 2) * (W / 2)];
 		ref_proc420(uy, uu, uv, dy, du2, dv2, W, W / 2, W, H, red, true, false, true, 0);
@@ -549,23 +549,23 @@ static int real_main(int argc, char** argv) {
 		FakeClip* c = make_clip(env, VideoInfo::CS_YUV420P16, W, H);
 		set_yuv420(c->frame, uy, uu, uv, W, H);
 		double adj[9] = { 100, 0, 0, 0, 0, 0, 0, 0, 0 };
-		PClip fa = run_filter(env, c, adj, false, true, true, "601");
-		PClip fb = run_filter(env, c, adj, false, false, true, "601");
-		PClip fa2 = run_filter(env, c, adj, false, true, true, "601");
+		PClip fa = run_filter(env, c, adj, false, true, "601");
+		PClip fb = run_filter(env, c, adj, false, false, "601");
+		PClip fa2 = run_filter(env, c, adj, false, true, "601");
 		PVideoFrame oa = fa->GetFrame(0, env), ob = fb->GetFrame(0, env), oa2 = fa2->GetFrame(0, env);
 		CHECK(!eq_plane(oa, ob, PLANAR_Y, W, H), "curve_mode gimp vs cinepaint produce different output");
 		CHECK(eq_plane(oa, oa2, PLANAR_Y, W, H), "curve_mode=\"gimp\" output stable across instances");
 	}
 
-	/* T9/T10: coring and matrix change the result */
+	/* T9/T10: range and matrix change the result */
 	{
 		FakeClip* c = make_clip(env, VideoInfo::CS_YUV420P16, W, H);
 		set_yuv420(c->frame, uy, uu, uv, W, H);
-		PClip f1 = run_filter(env, c, red, false, true, true, "601");
-		PClip f2 = run_filter(env, c, red, false, true, false, "601");
-		PClip f3 = run_filter(env, c, red, false, true, true, "709");
+		PClip f1 = run_filter(env, c, red, false, true, "601", "limited");
+		PClip f2 = run_filter(env, c, red, false, true, "601", "full");
+		PClip f3 = run_filter(env, c, red, false, true, "709");
 		PVideoFrame o1 = f1->GetFrame(0, env), o2 = f2->GetFrame(0, env), o3 = f3->GetFrame(0, env);
-		CHECK(!eq_plane(o1, o2, PLANAR_Y, W, H), "coring=true vs false produce different output");
+		CHECK(!eq_plane(o1, o2, PLANAR_Y, W, H), "range=limited vs full produce different output");
 		CHECK(!eq_plane(o1, o3, PLANAR_Y, W, H), "matrix 601 vs 709 produce different output");
 	}
 
@@ -573,23 +573,23 @@ static int real_main(int argc, char** argv) {
 	{
 		FakeClip* c422 = make_clip(env, VideoInfo::CS_YUV422P16, W, H);
 		set_yuv422(c422->frame, uy, uu, uv, W, H);
-		PClip f = run_filter(env, c422, zero, false, true, true, "601");
+		PClip f = run_filter(env, c422, zero, false, true, "601");
 		PVideoFrame o = f->GetFrame(0, env);
 		CHECK(cmp_plane(o, PLANAR_Y, uy, W, H, 2, "YUV422 identity Y"), "YUV422 identity: Y within tol 2");
 		CHECK(cmp_plane(o, PLANAR_U, uu, W / 2, H, 2, "YUV422 identity U"), "YUV422 identity: U within tol 2");
 		CHECK(cmp_plane(o, PLANAR_V, uv, W / 2, H, 2, "YUV422 identity V"), "YUV422 identity: V within tol 2");
-		PClip fk = run_filter(env, c422, zero, true, true, true, "601");
+		PClip fk = run_filter(env, c422, zero, true, true, "601");
 		PVideoFrame ok = fk->GetFrame(0, env);
 		CHECK(cmp_plane(ok, PLANAR_Y, uy, W, H, 0, "YUV422 keep_luma Y"), "YUV422 keep_luma: Y exact");
 
 		FakeClip* c444 = make_clip(env, VideoInfo::CS_YUV444P16, W, H);
 		set_yuv444(c444->frame, uy, uu, uv, W, H);
-		PClip f2 = run_filter(env, c444, zero, false, true, true, "601");
+		PClip f2 = run_filter(env, c444, zero, false, true, "601");
 		PVideoFrame o2 = f2->GetFrame(0, env);
 		CHECK(cmp_plane(o2, PLANAR_Y, uy, W, H, 2, "YUV444 identity Y"), "YUV444 identity: Y within tol 2");
 		CHECK(cmp_plane(o2, PLANAR_U, uu, W, H, 2, "YUV444 identity U"), "YUV444 identity: U within tol 2");
 		CHECK(cmp_plane(o2, PLANAR_V, uv, W, H, 2, "YUV444 identity V"), "YUV444 identity: V within tol 2");
-		PClip f3 = run_filter(env, c444, zero, true, true, true, "601");
+		PClip f3 = run_filter(env, c444, zero, true, true, "601");
 		PVideoFrame o3 = f3->GetFrame(0, env);
 		CHECK(cmp_plane(o3, PLANAR_Y, uy, W, H, 0, "YUV444 keep_luma Y"), "YUV444 keep_luma: Y exact");
 	}
@@ -601,7 +601,7 @@ static int real_main(int argc, char** argv) {
 		for (int i = 0; i < PW * PH; ++i) yy[i] = (uint16_t)i;
 		FakeClip* c = make_clip(env, VideoInfo::CS_YUV444P16, PW, PH);
 		set_yuv444(c->frame, yy.data(), uuc.data(), vvc.data(), PW, PH);
-		PClip f = run_filter(env, c, zero, false, true, false, "709"); // full range
+		PClip f = run_filter(env, c, zero, false, true, "709", "full"); // full range
 		PVideoFrame o = f->GetFrame(0, env);
 		int ey = max_abs_diff(o, PLANAR_Y, yy.data(), PW, PH);
 		int eu = max_abs_diff(o, PLANAR_U, uuc.data(), PW, PH);
@@ -614,11 +614,11 @@ static int real_main(int argc, char** argv) {
 	{
 		for (int matrix = 0; matrix < 3; ++matrix) {
 			for (int ci = 0; ci < 2; ++ci) {
-				const bool coring = ci != 0;
+				const char* rng = ci ? "limited" : "full";
 				const char* name[3] = { "601", "709", "2020" };
 				FakeClip* c = make_clip(env, VideoInfo::CS_YUV444P16, W, H);
 				set_yuv444(c->frame, uy, uu, uv, W, H);
-				PClip f = run_filter(env, c, zero, false, true, coring, name[matrix]);
+				PClip f = run_filter(env, c, zero, false, true, name[matrix], rng);
 				PVideoFrame o = f->GetFrame(0, env);
 				CHECK(cmp_plane(o, PLANAR_Y, uy, W, H, 2, "identity Y all matrices"), "identity Y within tol 2");
 				CHECK(cmp_plane(o, PLANAR_U, uu, W, H, 2, "identity U all matrices"), "identity U within tol 2");
@@ -631,27 +631,27 @@ static int real_main(int argc, char** argv) {
 	{
 		FakeClip* c = make_clip(env, VideoInfo::CS_YUV444P16, W, H);
 		set_yuv444(c->frame, uy, uu, uv, W, H);
-		PClip f601 = run_filter(env, c, mid, false, true, true, "601");
-		PClip f709 = run_filter(env, c, mid, false, true, true, "709");
-		PClip f2020 = run_filter(env, c, mid, false, true, true, "2020");
+		PClip f601 = run_filter(env, c, mid, false, true, "601");
+		PClip f709 = run_filter(env, c, mid, false, true, "709");
+		PClip f2020 = run_filter(env, c, mid, false, true, "2020");
 		PVideoFrame o601 = f601->GetFrame(0, env), o709 = f709->GetFrame(0, env), o2020 = f2020->GetFrame(0, env);
 		CHECK(!eq_plane(o709, o2020, PLANAR_Y, W, H), "matrix 709 vs 2020nc produce different output");
 		CHECK(!eq_plane(o601, o2020, PLANAR_Y, W, H), "matrix 601 vs 2020nc produce different output");
 
-		PClip fRec709 = run_filter(env, c, mid, false, true, true, "Rec709");
+		PClip fRec709 = run_filter(env, c, mid, false, true, "Rec709");
 		PVideoFrame oRec709 = fRec709->GetFrame(0, env);
 		CHECK(eq_yuv444(oRec709, o709, W, H), "matrix alias Rec709 == 709");
-		PClip fBT709 = run_filter(env, c, mid, false, true, true, "bt.709");
+		PClip fBT709 = run_filter(env, c, mid, false, true, "bt.709");
 		CHECK(eq_yuv444(fBT709->GetFrame(0, env), o709, W, H), "matrix alias bt.709 == 709");
-		PClip fBT2020nc = run_filter(env, c, mid, false, true, true, "BT.2020nc");
+		PClip fBT2020nc = run_filter(env, c, mid, false, true, "BT.2020nc");
 		CHECK(eq_yuv444(fBT2020nc->GetFrame(0, env), o2020, W, H), "matrix alias BT.2020nc == 2020");
-		PClip f2020nc = run_filter(env, c, mid, false, true, true, "2020nc");
+		PClip f2020nc = run_filter(env, c, mid, false, true, "2020nc");
 		CHECK(eq_yuv444(f2020nc->GetFrame(0, env), o2020, W, H), "matrix alias 2020nc == 2020");
-		PClip fBT601 = run_filter(env, c, mid, false, true, true, "BT.601");
+		PClip fBT601 = run_filter(env, c, mid, false, true, "BT.601");
 		CHECK(eq_yuv444(fBT601->GetFrame(0, env), o601, W, H), "matrix alias BT.601 == 601");
 
 		// 2020 identity round-trip within 2 LSB
-		PClip f2020id = run_filter(env, c, zero, false, true, true, "2020");
+		PClip f2020id = run_filter(env, c, zero, false, true, "2020");
 		PVideoFrame oid = f2020id->GetFrame(0, env);
 		CHECK(cmp_plane(oid, PLANAR_Y, uy, W, H, 2, "BT.2020 identity Y"), "BT.2020 identity Y within tol 2");
 		CHECK(cmp_plane(oid, PLANAR_U, uu, W, H, 2, "BT.2020 identity U"), "BT.2020 identity U within tol 2");
@@ -660,12 +660,12 @@ static int real_main(int argc, char** argv) {
 		const char* bad_matrix[] = { "bogus", "7", "7whatever", "", "2020cl", "240m" };
 		for (size_t i = 0; i < sizeof(bad_matrix) / sizeof(bad_matrix[0]); ++i) {
 			bool threw = false;
-			try { run_filter(env, c, zero, false, true, true, bad_matrix[i]); } catch (...) { threw = true; }
+			try { run_filter(env, c, zero, false, true, bad_matrix[i]); } catch (...) { threw = true; }
 			if (!threw) printf("  matrix string \"%s\" was not rejected\n", bad_matrix[i]);
 			CHECK(threw, "invalid matrix string rejected");
 		}
 		bool threwRange = false;
-		try { run_filter(env, c, zero, false, true, true, "601", "nonsense"); } catch (...) { threwRange = true; }
+		try { run_filter(env, c, zero, false, true, "601", "nonsense"); } catch (...) { threwRange = true; }
 		CHECK(threwRange, "invalid range string rejected");
 
 		// curve_mode: invalid values rejected, case-insensitive "GIMP" accepted
@@ -698,9 +698,9 @@ static int real_main(int argc, char** argv) {
 		set_prop_int(env, c->frame, "_ColorRange", 0);
 		set_prop_int(env, c->frame, "_TestTag", 4242);
 
-		PClip fauto = run_filter(env, c, mid, false, true, true, "auto", "auto");
+		PClip fauto = run_filter(env, c, mid, false, true, "auto", "auto");
 		PVideoFrame oauto = fauto->GetFrame(0, env);
-		PClip fexp = run_filter(env, c, mid, false, true, false, "2020");
+		PClip fexp = run_filter(env, c, mid, false, true, "2020", "full");
 		PVideoFrame oexp = fexp->GetFrame(0, env);
 		CHECK(eq_yuv444(oauto, oexp, W, H), "auto(_Matrix=9,_ColorRange=0) == explicit 2020/full");
 
@@ -724,9 +724,9 @@ static int real_main(int argc, char** argv) {
 			set_prop_int(env, cd->frame, "_ColorRange", 0);
 			set_prop_int(env, cd->frame2, "_Matrix", 1);
 			set_prop_int(env, cd->frame2, "_ColorRange", 1);
-			PClip fd = run_filter(env, cd, mid, false, true, true, "auto", "auto");
-			PClip fe0 = run_filter(env, cd, mid, false, true, false, "2020");
-			PClip fe1 = run_filter(env, cd, mid, false, true, true, "709");
+			PClip fd = run_filter(env, cd, mid, false, true, "auto", "auto");
+			PClip fe0 = run_filter(env, cd, mid, false, true, "2020", "full");
+			PClip fe1 = run_filter(env, cd, mid, false, true, "709");
 			PVideoFrame od1 = fd->GetFrame(1, env), od0 = fd->GetFrame(0, env);
 			PVideoFrame oe1 = fe1->GetFrame(1, env), oe0 = fe0->GetFrame(0, env);
 			CHECK(eq_yuv444(od1, oe1, W, H), "auto frame 1 reads frame-1 properties");
@@ -738,14 +738,14 @@ static int real_main(int argc, char** argv) {
 		const int auto_matrix[] = { 9, 1, 5, 6 };
 		const int auto_range[] = { 0, 1, 1, 0 };
 		const char* auto_expected[] = { "2020", "709", "601", "601" };
-		const bool auto_coring[] = { false, true, true, false };
+		const char* auto_range_name[] = { "full", "limited", "limited", "full" };
 		for (int k = 0; k < 4; ++k) {
 			FakeClip* ca = make_clip(env, VideoInfo::CS_YUV444P16, W, H);
 			set_yuv444(ca->frame, uy, uu, uv, W, H);
 			set_prop_int(env, ca->frame, "_Matrix", auto_matrix[k]);
 			set_prop_int(env, ca->frame, "_ColorRange", auto_range[k]);
-			PClip fa = run_filter(env, ca, mid, false, true, true, "auto", "auto");
-			PClip fe = run_filter(env, ca, mid, false, true, auto_coring[k], auto_expected[k]);
+			PClip fa = run_filter(env, ca, mid, false, true, "auto", "auto");
+			PClip fe = run_filter(env, ca, mid, false, true, auto_expected[k], auto_range_name[k]);
 			CHECK(eq_yuv444(fa->GetFrame(0, env), fe->GetFrame(0, env), W, H), "auto _Matrix/_ColorRange == explicit matrix/range");
 		}
 
@@ -756,8 +756,8 @@ static int real_main(int argc, char** argv) {
 			FakeClip* cb = make_clip(env, VideoInfo::CS_YUV444P16, W, H);
 			set_yuv444(cb->frame, uy, uu, uv, W, H);
 			set_prop_int(env, cb->frame, "_Matrix", 2);
-			PClip fa2 = run_filter(env, cb, mid, false, true, true, "auto", "auto");
-			PClip fe2 = run_filter(env, cb, mid, false, true, true, "709");
+			PClip fa2 = run_filter(env, cb, mid, false, true, "auto", "auto");
+			PClip fe2 = run_filter(env, cb, mid, false, true, "709");
 			CHECK(eq_yuv444(fa2->GetFrame(0, env), fe2->GetFrame(0, env), W, H),
 				  "auto _Matrix=2 falls back to 709");
 		}
@@ -772,8 +772,8 @@ static int real_main(int argc, char** argv) {
 			FakeClip* cb = make_clip(env, VideoInfo::CS_YUV444P16, ww, hh);
 			set_yuv444(cb->frame, yy.data(), uuc.data(), vvc.data(), ww, hh);
 			set_prop_int(env, cb->frame, "_Matrix", 2);
-			PClip fa2 = run_filter(env, cb, mid, false, true, true, "auto", "auto");
-			PClip fe2 = run_filter(env, cb, mid, false, true, true, "709");
+			PClip fa2 = run_filter(env, cb, mid, false, true, "auto", "auto");
+			PClip fe2 = run_filter(env, cb, mid, false, true, "709");
 			CHECK(eq_yuv444(fa2->GetFrame(0, env), fe2->GetFrame(0, env), ww, hh),
 				  "auto _Matrix=2 falls back to 709 (any height)");
 		}
@@ -781,7 +781,7 @@ static int real_main(int argc, char** argv) {
 			FakeClip* cb = make_clip(env, VideoInfo::CS_YUV444P16, W, H);
 			set_yuv444(cb->frame, uy, uu, uv, W, H);
 			set_prop_int(env, cb->frame, "_Matrix", 3);
-			PClip fb = run_filter(env, cb, mid, false, true, true, "auto", "auto");
+			PClip fb = run_filter(env, cb, mid, false, true, "auto", "auto");
 			bool threwM = false;
 			try { PVideoFrame o = fb->GetFrame(0, env); (void)o; } catch (...) { threwM = true; }
 			CHECK(threwM, "auto matrix rejects unsupported _Matrix value");
@@ -791,14 +791,14 @@ static int real_main(int argc, char** argv) {
 			set_yuv444(cb->frame, uy, uu, uv, W, H);
 			set_prop_int(env, cb->frame, "_Matrix", 9);
 			set_prop_int(env, cb->frame, "_ColorRange", 2);
-			PClip fb = run_filter(env, cb, mid, false, true, true, "auto", "auto");
+			PClip fb = run_filter(env, cb, mid, false, true, "auto", "auto");
 			bool threwR = false;
 			try { PVideoFrame o = fb->GetFrame(0, env); (void)o; } catch (...) { threwR = true; }
 			CHECK(threwR, "auto range rejects unsupported _ColorRange value");
 		}
 	}
 
-	/* T16: auto fallbacks (fixed BT.709 default, coring default, defaults omitting args) */
+	/* T16: auto fallbacks (fixed BT.709 default, limited range default, defaults omitting args) */
 	{
 		// no _Matrix property -> BT.709 regardless of height
 		const int heights[2] = { 720, 719 };
@@ -812,29 +812,26 @@ static int real_main(int argc, char** argv) {
 			}
 			FakeClip* c = make_clip(env, VideoInfo::CS_YUV444P16, ww, hh);
 			set_yuv444(c->frame, yy.data(), uuc.data(), vvc.data(), ww, hh);
-			PClip fauto = run_filter(env, c, mid, false, true, true, "auto");
+			PClip fauto = run_filter(env, c, mid, false, true, "auto");
 			PVideoFrame oa = fauto->GetFrame(0, env);
-			PClip fx = run_filter(env, c, mid, false, true, true, "709");
+			PClip fx = run_filter(env, c, mid, false, true, "709");
 			PVideoFrame ox = fx->GetFrame(0, env);
 			CHECK(eq_yuv444(oa, ox, ww, hh), "auto fallback without _Matrix -> 709");
 		}
 
-		// No props + range="auto" fallback uses coring's value (false -> full).
+		// No props + range="auto" falls back to limited (the legacy default).
 		FakeClip* c = make_clip(env, VideoInfo::CS_YUV444P16, W, H);
 		set_yuv444(c->frame, uy, uu, uv, W, H);
-		PClip fa = run_filter(env, c, mid, false, true, false, "601", "auto");
-		PClip fe = run_filter(env, c, mid, false, true, false, "601");
-		CHECK(eq_yuv444(fa->GetFrame(0, env), fe->GetFrame(0, env), W, H), "range=auto fallback honors coring=false (full)");
-		PClip faLim = run_filter(env, c, mid, false, true, true, "601", "auto");
-		PClip feLim = run_filter(env, c, mid, false, true, true, "601");
-		CHECK(eq_yuv444(faLim->GetFrame(0, env), feLim->GetFrame(0, env), W, H), "range=auto fallback honors coring=true (limited)");
+		PClip fa = run_filter(env, c, mid, false, true, "601", "auto");
+		PClip fe = run_filter(env, c, mid, false, true, "601", "limited");
+		CHECK(eq_yuv444(fa->GetFrame(0, env), fe->GetFrame(0, env), W, H), "range=auto fallback without _ColorRange -> limited");
 
 		// Omitted optional args default to matrix="auto", range="auto".
 		set_prop_int(env, c->frame, "_Matrix", 9);
 		set_prop_int(env, c->frame, "_ColorRange", 0);
 		PClip fd = run_filter_defaults(env, c, mid);
 		PVideoFrame od = fd->GetFrame(0, env);
-		PClip fx = run_filter(env, c, mid, true, true, false, "2020");
+		PClip fx = run_filter(env, c, mid, true, true, "2020", "full");
 		PVideoFrame ox = fx->GetFrame(0, env);
 		CHECK(eq_yuv444(od, ox, W, H), "omitted matrix/range defaults read props (auto)");
 	}
@@ -850,44 +847,39 @@ static int real_main(int argc, char** argv) {
 		set_yuv444(cPlain->frame, uy, uu, uv, W, H);
 
 		// Explicit matrix wins over _Matrix=9.
-		PClip fA = run_filter(env, cProp, mid, false, true, true, "601");
-		PClip fB = run_filter(env, cPlain, mid, false, true, true, "601");
+		PClip fA = run_filter(env, cProp, mid, false, true, "601");
+		PClip fB = run_filter(env, cPlain, mid, false, true, "601");
 		CHECK(eq_yuv444(fA->GetFrame(0, env), fB->GetFrame(0, env), W, H),
 			  "explicit matrix ignores _Matrix property");
 
-		// Explicit range wins over coring and over _ColorRange.
-		PClip fFullProp = run_filter(env, cProp, mid, false, true, true, "601", "full");
-		PClip fFullPlain = run_filter(env, cPlain, mid, false, true, false, "601");
+		// Explicit range wins over _ColorRange.
+		PClip fFullProp = run_filter(env, cProp, mid, false, true, "601", "full");
+		PClip fFullPlain = run_filter(env, cPlain, mid, false, true, "601", "full");
 		CHECK(eq_yuv444(fFullProp->GetFrame(0, env), fFullPlain->GetFrame(0, env), W, H),
-			  "explicit range=full overrides coring=true and _ColorRange=1");
+			  "explicit range=full overrides _ColorRange=1");
 
-		PClip fLimProp = run_filter(env, cProp, mid, false, true, false, "601", "limited");
-		PClip fLimPlain = run_filter(env, cPlain, mid, false, true, true, "601");
+		PClip fLimProp = run_filter(env, cProp, mid, false, true, "601", "limited");
+		PClip fLimPlain = run_filter(env, cPlain, mid, false, true, "601", "limited");
 		CHECK(eq_yuv444(fLimProp->GetFrame(0, env), fLimPlain->GetFrame(0, env), W, H),
-			  "explicit range=limited overrides coring=false and _ColorRange=1");
-
-		// Explicit legacy coring wins over _ColorRange when range is omitted.
-		PClip fCoringProp = run_filter(env, cProp, mid, false, true, false, "601");
-		CHECK(eq_yuv444(fCoringProp->GetFrame(0, env), fFullPlain->GetFrame(0, env), W, H),
-			  "explicit coring=false overrides _ColorRange=1 (full)");
+			  "explicit range=limited overrides _ColorRange=1");
 
 		// Range and matrix aliases / punctuation tolerance.
-		PClip fTv = run_filter(env, cPlain, mid, false, true, false, "601", "TV");
+		PClip fTv = run_filter(env, cPlain, mid, false, true, "601", "TV");
 		CHECK(eq_yuv444(fTv->GetFrame(0, env), fLimPlain->GetFrame(0, env), W, H),
 			  "range alias TV == limited");
-		PClip fPc = run_filter(env, cPlain, mid, false, true, true, "601", "PC");
+		PClip fPc = run_filter(env, cPlain, mid, false, true, "601", "PC");
 		CHECK(eq_yuv444(fPc->GetFrame(0, env), fFullPlain->GetFrame(0, env), W, H),
 			  "range alias PC == full");
-		PClip f2020a = run_filter(env, cPlain, mid, false, true, true, "BT-2020nc");
-		PClip f2020b = run_filter(env, cPlain, mid, false, true, true, "2020");
+		PClip f2020a = run_filter(env, cPlain, mid, false, true, "BT-2020nc");
+		PClip f2020b = run_filter(env, cPlain, mid, false, true, "2020");
 		CHECK(eq_yuv444(f2020a->GetFrame(0, env), f2020b->GetFrame(0, env), W, H),
 			  "matrix alias BT-2020nc == 2020");
 
-		// All optional args omitted, no properties: BT.709 fallback, coring default -> limited.
+		// All optional args omitted, no properties: BT.709 fallback, range auto -> limited.
 		FakeClip* cDef = make_clip(env, VideoInfo::CS_YUV444P16, W, H);
 		set_yuv444(cDef->frame, uy, uu, uv, W, H);
 		PClip fd = run_filter_defaults(env, cDef, mid);
-		PClip fe = run_filter(env, cDef, mid, true, true, true, "709");
+		PClip fe = run_filter(env, cDef, mid, true, true, "709");
 		CHECK(eq_yuv444(fd->GetFrame(0, env), fe->GetFrame(0, env), W, H),
 			  "all-omitted defaults without props == 709/limited");
 	}
@@ -907,7 +899,7 @@ static int real_main(int argc, char** argv) {
 				p[3] = 128;
 			}
 			write_packed8(c->frame, rows, W * 2, H);
-			PClip f = run_filter(env, c, zero, false, true, true, "601");
+			PClip f = run_filter(env, c, zero, false, true, "601");
 			const VideoInfo ovi = f->GetVideoInfo();
 			CHECK(ovi.BitsPerComponent() == 8, "YUY2 output stays 8-bit");
 			CHECK(ovi.pixel_type == VideoInfo::CS_YUY2, "YUY2 output stays packed YUY2");
@@ -926,7 +918,7 @@ static int real_main(int argc, char** argv) {
 				rows[n++] = (uint8_t)(i * 31); rows[n++] = (uint8_t)(i * 57); rows[n++] = (uint8_t)(i * 91);
 			}
 			write_packed8(c->frame, rows, W * 3, H);
-			PClip f = run_filter(env, c, zero, false, true, true, "601");
+			PClip f = run_filter(env, c, zero, false, true, "601");
 			const VideoInfo ovi = f->GetVideoInfo();
 			CHECK(ovi.BitsPerComponent() == 8 && ovi.pixel_type == VideoInfo::CS_BGR24, "RGB24 output stays packed 8-bit RGB24");
 			static uint8_t out[H * W * 3];
@@ -942,7 +934,7 @@ static int real_main(int argc, char** argv) {
 				arows[n++] = (uint8_t)(i * 71); arows[n++] = (uint8_t)0xA5;
 			}
 			write_packed8(ca->frame, arows, W * 4, H);
-			PClip fa = run_filter(env, ca, zero, false, true, true, "601");
+			PClip fa = run_filter(env, ca, zero, false, true, "601");
 			const VideoInfo ao = fa->GetVideoInfo();
 			CHECK(ao.BitsPerComponent() == 8 && ao.pixel_type == VideoInfo::CS_BGR32, "RGB32 output stays packed 8-bit RGB32");
 			static uint8_t aout[H * W * 4];
@@ -967,7 +959,7 @@ static int real_main(int argc, char** argv) {
 				rows[n++] = (uint16_t)((i * 15485863) & 0xFFFF);
 			}
 			write_packed16(c->frame, rows, W * 3, H);
-			PClip f = run_filter(env, c, zero, false, true, true, "601");
+			PClip f = run_filter(env, c, zero, false, true, "601");
 			const VideoInfo ovi = f->GetVideoInfo();
 			CHECK(ovi.BitsPerComponent() == 16 && ovi.pixel_type == VideoInfo::CS_BGR48, "RGB48 output stays packed 16-bit RGB48");
 			static uint16_t out[H * W * 3];
@@ -983,7 +975,7 @@ static int real_main(int argc, char** argv) {
 				arows[n++] = (uint16_t)0xBEEF;
 			}
 			write_packed16(ca->frame, arows, W * 4, H);
-			PClip fa = run_filter(env, ca, zero, false, true, true, "601");
+			PClip fa = run_filter(env, ca, zero, false, true, "601");
 			const VideoInfo ao = fa->GetVideoInfo();
 			CHECK(ao.BitsPerComponent() == 16 && ao.pixel_type == VideoInfo::CS_BGR64, "RGB64 output stays packed 16-bit RGB64");
 			static uint16_t aout[H * W * 4];
@@ -997,7 +989,7 @@ static int real_main(int argc, char** argv) {
 		// 10-bit planar input stays 10-bit (and actually renders a frame)
 		{
 			FakeClip* c = make_clip(env, VideoInfo::CS_YUV420P10, W, H);
-			PClip f = run_filter(env, c, zero, false, true, true, "601");
+			PClip f = run_filter(env, c, zero, false, true, "601");
 			const VideoInfo ovi = f->GetVideoInfo();
 			CHECK(ovi.BitsPerComponent() == 10, "10-bit YUV420P10 output stays 10-bit");
 			CHECK(ovi.pixel_type == VideoInfo::CS_YUV420P10, "10-bit YUV420P10 output stays YUV420P10");
@@ -1014,7 +1006,7 @@ static int real_main(int argc, char** argv) {
 			const int bpc[] = { 8, 12, 10, 12, 14 };
 			for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); ++i) {
 				FakeClip* c = make_clip(env, types[i], W, H);
-				PClip f = run_filter(env, c, zero, false, true, true, "601");
+				PClip f = run_filter(env, c, zero, false, true, "601");
 				const VideoInfo ovi = f->GetVideoInfo();
 				CHECK(ovi.pixel_type == types[i], "planar/sub-16-bit output keeps input pixel type");
 				CHECK(ovi.BitsPerComponent() == bpc[i], "planar/sub-16-bit output keeps input bit depth");
@@ -1035,7 +1027,7 @@ static int real_main(int argc, char** argv) {
 			set_prop_int(env, c->frame, "_TestTag", 90210);
 			set_prop_int(env, c->frame, "_Matrix", 9);
 			set_prop_int(env, c->frame, "_ColorRange", 0);
-			PClip f = run_filter(env, c, zero, false, true, true, "auto", "auto");
+			PClip f = run_filter(env, c, zero, false, true, "auto", "auto");
 			PVideoFrame o = f->GetFrame(0, env);
 			int64_t tv = 0;
 			CHECK(get_prop_int(env, o, "_TestTag", tv) && tv == 90210, "8-bit wrapper preserves custom frame property");
@@ -1061,13 +1053,13 @@ static int real_main(int argc, char** argv) {
 				write_plane8(cm->frame, PLANAR_U, u8, W / 2, H / 2);
 				write_plane8(cm->frame, PLANAR_V, v8, W / 2, H / 2);
 				try {
-					PClip f = run_filter(env, cm, zero, false, true, true, "601", "auto", modes[i]);
+					PClip f = run_filter(env, cm, zero, false, true, "601", "auto", modes[i]);
 					(void)f->GetFrame(0, env);
 				} catch (...) { ok = false; }
 				CHECK(ok, "dither modes 0/1/2 accepted");
 			}
 			bool threw = false;
-			try { run_filter(env, c, zero, false, true, true, "601", nullptr, 7); } catch (...) { threw = true; }
+			try { run_filter(env, c, zero, false, true, "601", nullptr, 7); } catch (...) { threw = true; }
 			CHECK(threw, "invalid dither value rejected");
 			// Fresh source per case (as above): reusing a clip for a second
 			// throwing Invoke crashes the core in this harness.
@@ -1076,7 +1068,7 @@ static int real_main(int argc, char** argv) {
 			write_plane8(cneg->frame, PLANAR_U, u8, W / 2, H / 2);
 			write_plane8(cneg->frame, PLANAR_V, v8, W / 2, H / 2);
 			bool threw_neg = false;
-			try { run_filter(env, cneg, zero, false, true, true, "601", nullptr, -1); } catch (...) { threw_neg = true; }
+			try { run_filter(env, cneg, zero, false, true, "601", nullptr, -1); } catch (...) { threw_neg = true; }
 			CHECK(threw_neg, "old dither value -1 rejected");
 		}
 	}
@@ -1099,7 +1091,7 @@ static int real_main(int argc, char** argv) {
 		static uint16_t rl[65536], gl[65536], bl[65536];
 		static uint16_t kr[H * W], kg[H * W], kb[H * W];
 		ref_build_lut(red, true, rl, gl, bl);
-		PClip fk = run_filter(env, c, red, true, true, true, "601");
+		PClip fk = run_filter(env, c, red, true, true, "601");
 		PVideoFrame ok = fk->GetFrame(0, env);
 		int max_l_diff = 0;
 		for (int i = 0; i < H * W; i++) {
@@ -1122,7 +1114,7 @@ static int real_main(int argc, char** argv) {
 		// keep_luma=false: pure LUT, and different from the preserved output
 		static uint16_t nr[H * W], ng[H * W], nb[H * W];
 		for (int i = 0; i < H * W; i++) { nr[i] = rl[rr[i]]; ng[i] = gl[gg[i]]; nb[i] = bl[bb[i]]; }
-		PClip fn = run_filter(env, c, red, false, true, true, "601");
+		PClip fn = run_filter(env, c, red, false, true, "601");
 		PVideoFrame on = fn->GetFrame(0, env);
 		CHECK(cmp_plane(on, PLANAR_R, nr, W, H, 0, "T19b R"), "T19b keep_luma=false R exact LUT");
 		CHECK(cmp_plane(on, PLANAR_G, ng, W, H, 0, "T19b G"), "T19b keep_luma=false G exact LUT");
@@ -1131,7 +1123,7 @@ static int real_main(int argc, char** argv) {
 
 		// midtones green push, keep_luma=true: exact vs ref (fresh LUT)
 		ref_build_lut(mid, true, rl, gl, bl);
-		PClip fm = run_filter(env, c, mid, true, true, true, "601");
+		PClip fm = run_filter(env, c, mid, true, true, "601");
 		PVideoFrame om = fm->GetFrame(0, env);
 		for (int i = 0; i < H * W; i++) {
 			int rn = rl[rr[i]], gn = gl[gg[i]], bn = bl[bb[i]];
@@ -1149,14 +1141,14 @@ static int real_main(int argc, char** argv) {
 		for (int i = 0; i < H * W; i++) gr[i] = (uint16_t)(i * 977);
 		set_rgb48(cg->frame, gr, gr, gr, NULL, W, H);
 		double sym[9] = { 100, 100, 100, 0, 0, 0, 0, 0, 0 };
-		PClip fg = run_filter(env, cg, sym, true, true, true, "601");
+		PClip fg = run_filter(env, cg, sym, true, true, "601");
 		PVideoFrame og = fg->GetFrame(0, env);
 		CHECK(cmp_plane(og, PLANAR_R, gr, W, H, 0, "T19d R"), "T19d gray symmetric keep_luma identity R");
 		CHECK(cmp_plane(og, PLANAR_G, gr, W, H, 0, "T19d G"), "T19d gray symmetric keep_luma identity G");
 		CHECK(cmp_plane(og, PLANAR_B, gr, W, H, 0, "T19d B"), "T19d gray symmetric keep_luma identity B");
 	}
 
-	/* T20a: outSixteenBit=true returns the core 16-bit planar clip directly
+	/* T20a: out_sixteen_bit=true returns the core 16-bit planar clip directly
 	   (YV12 -> YUV420P16, YUY2 -> YUV422P16 without 8-bit re-pack, 10-bit -> 16) */
 	{
 		{
@@ -1166,7 +1158,7 @@ static int real_main(int argc, char** argv) {
 			write_plane8(c->frame, PLANAR_Y, y8, W, H);
 			write_plane8(c->frame, PLANAR_U, u8, W / 2, H / 2);
 			write_plane8(c->frame, PLANAR_V, v8, W / 2, H / 2);
-			PClip f = run_filter(env, c, zero, false, true, true, "601", nullptr, DITHER_UNSET, true);
+			PClip f = run_filter(env, c, zero, false, true, "601", nullptr, DITHER_UNSET, true);
 			const VideoInfo ovi = f->GetVideoInfo();
 			CHECK(ovi.BitsPerComponent() == 16, "T20a YV12 out is 16-bit");
 			CHECK(ovi.pixel_type == VideoInfo::CS_YUV420P16, "T20a YV12 -> YUV420P16");
@@ -1186,7 +1178,7 @@ static int real_main(int argc, char** argv) {
 				p[3] = 128;
 			}
 			write_packed8(c->frame, rows, W * 2, H);
-			PClip f = run_filter(env, c, zero, false, true, true, "601", nullptr, DITHER_UNSET, true);
+			PClip f = run_filter(env, c, zero, false, true, "601", nullptr, DITHER_UNSET, true);
 			const VideoInfo ovi = f->GetVideoInfo();
 			CHECK(ovi.BitsPerComponent() == 16, "T20a YUY2 out is 16-bit");
 			CHECK(ovi.pixel_type == VideoInfo::CS_YUV422P16, "T20a YUY2 -> YUV422P16 (no re-pack)");
@@ -1196,7 +1188,7 @@ static int real_main(int argc, char** argv) {
 		}
 		{
 			FakeClip* c = make_clip(env, VideoInfo::CS_YUV420P10, W, H);
-			PClip f = run_filter(env, c, zero, false, true, true, "601", nullptr, DITHER_UNSET, true);
+			PClip f = run_filter(env, c, zero, false, true, "601", nullptr, DITHER_UNSET, true);
 			const VideoInfo ovi = f->GetVideoInfo();
 			CHECK(ovi.BitsPerComponent() == 16 && ovi.pixel_type == VideoInfo::CS_YUV420P16,
 				  "T20a YUV420P10 -> YUV420P16");
@@ -1206,7 +1198,7 @@ static int real_main(int argc, char** argv) {
 		}
 	}
 
-	/* T20b: outSixteenBit for packed RGB (RGBP16/RGBAP16, alpha preserved,
+	/* T20b: out_sixteen_bit for packed RGB (RGBP16/RGBAP16, alpha preserved,
 	   RGB48 not re-packed) and default behavior unchanged */
 	{
 		{
@@ -1216,7 +1208,7 @@ static int real_main(int argc, char** argv) {
 				rows[n++] = (uint8_t)(i * 31); rows[n++] = (uint8_t)(i * 57); rows[n++] = (uint8_t)(i * 91);
 			}
 			write_packed8(c->frame, rows, W * 3, H);
-			PClip f = run_filter(env, c, zero, false, true, true, "601", nullptr, DITHER_UNSET, true);
+			PClip f = run_filter(env, c, zero, false, true, "601", nullptr, DITHER_UNSET, true);
 			const VideoInfo ovi = f->GetVideoInfo();
 			CHECK(ovi.BitsPerComponent() == 16 && ovi.pixel_type == VideoInfo::CS_RGBP16,
 				  "T20b BGR24 -> RGBP16");
@@ -1232,7 +1224,7 @@ static int real_main(int argc, char** argv) {
 				arows[n++] = (uint8_t)(i * 71); arows[n++] = (uint8_t)0xA5;
 			}
 			write_packed8(ca->frame, arows, W * 4, H);
-			PClip fa = run_filter(env, ca, zero, false, true, true, "601", nullptr, DITHER_UNSET, true);
+			PClip fa = run_filter(env, ca, zero, false, true, "601", nullptr, DITHER_UNSET, true);
 			const VideoInfo ao = fa->GetVideoInfo();
 			CHECK(ao.BitsPerComponent() == 16 && ao.pixel_type == VideoInfo::CS_RGBAP16,
 				  "T20b BGR32 -> RGBAP16");
@@ -1253,16 +1245,187 @@ static int real_main(int argc, char** argv) {
 				rows[n++] = (uint16_t)((i * 15485863) & 0xFFFF);
 			}
 			write_packed16(c->frame, rows, W * 3, H);
-			PClip f = run_filter(env, c, zero, false, true, true, "601", nullptr, DITHER_UNSET, true);
+			PClip f = run_filter(env, c, zero, false, true, "601", nullptr, DITHER_UNSET, true);
 			const VideoInfo ovi = f->GetVideoInfo();
 			CHECK(ovi.BitsPerComponent() == 16 && ovi.pixel_type == VideoInfo::CS_RGBP16,
 				  "T20b RGB48 -> RGBP16 (no re-pack)");
 		}
 		{
 			FakeClip* c = make_clip(env, VideoInfo::CS_YV12, W, H);
-			PClip f = run_filter(env, c, zero, false, true, true, "601");
+			PClip f = run_filter(env, c, zero, false, true, "601");
 			CHECK(f->GetVideoInfo().pixel_type == VideoInfo::CS_YV12,
-				  "T20b outSixteenBit omitted keeps YV12");
+				  "T20b out_sixteen_bit omitted keeps YV12");
+		}
+	}
+
+	/* T21: explicit range="full" must round-trip full-range 8/10-bit YUV.
+	   The down-conversion passes fulls/fulld exactly like the up-conversion,
+	   so full-range data is not compressed by the limited-range default. */
+	{
+		static uint8_t y8[H * W], u8[(H / 2) * (W / 2)], v8[(H / 2) * (W / 2)];
+		static uint8_t oy[H * W];
+		for (int i = 0; i < H * W; ++i) y8[i] = (uint8_t)i;   // full 0..255 span
+		y8[0] = 255; y8[1] = 1;                               // full-range extremes
+		for (int i = 0; i < (H / 2) * (W / 2); ++i) { u8[i] = 128; v8[i] = 128; }
+
+		// (a) 8-bit, no _ColorRange property, explicit range="full"
+		{
+			FakeClip* c = make_clip(env, VideoInfo::CS_YV12, W, H);
+			write_plane8(c->frame, PLANAR_Y, y8, W, H);
+			write_plane8(c->frame, PLANAR_U, u8, W / 2, H / 2);
+			write_plane8(c->frame, PLANAR_V, v8, W / 2, H / 2);
+			PClip f = run_filter(env, c, zero, false, true, "601", "full");
+			PVideoFrame o = f->GetFrame(0, env);
+			read_plane8(o, PLANAR_Y, oy, W, H);
+			int mx = max_diff_bytes(oy, y8, H * W);
+			if (mx > 2) printf("  T21a full-range round-trip max diff %d\n", mx);
+			CHECK(mx <= 2, "T21a 8-bit full-range identity round-trip within 2 LSB (range=full)");
+			CHECK(oy[0] >= 250, "T21a full white 255 survives the full-range round-trip");
+			CHECK(oy[1] <= 5, "T21a full black 1 survives the full-range round-trip");
+		}
+		// (b) explicit range="full" overrides a limited _ColorRange=1 property
+		{
+			FakeClip* c = make_clip(env, VideoInfo::CS_YV12, W, H);
+			write_plane8(c->frame, PLANAR_Y, y8, W, H);
+			write_plane8(c->frame, PLANAR_U, u8, W / 2, H / 2);
+			write_plane8(c->frame, PLANAR_V, v8, W / 2, H / 2);
+			set_prop_int(env, c->frame, "_ColorRange", 1);
+			PClip f = run_filter(env, c, zero, false, true, "601", "full");
+			PVideoFrame o = f->GetFrame(0, env);
+			read_plane8(o, PLANAR_Y, oy, W, H);
+			int mx = max_diff_bytes(oy, y8, H * W);
+			if (mx > 2) printf("  T21b full-range override max diff %d\n", mx);
+			CHECK(mx <= 2, "T21b range=full overrides _ColorRange=1 (round-trip within 2 LSB)");
+			CHECK(oy[0] >= 250, "T21b full white survives the range=full override");
+		}
+		// (c) contrast: range="limited" compresses full white (the parameter matters)
+		{
+			FakeClip* c = make_clip(env, VideoInfo::CS_YV12, W, H);
+			write_plane8(c->frame, PLANAR_Y, y8, W, H);
+			write_plane8(c->frame, PLANAR_U, u8, W / 2, H / 2);
+			write_plane8(c->frame, PLANAR_V, v8, W / 2, H / 2);
+			PClip f = run_filter(env, c, zero, false, true, "601", "limited");
+			PVideoFrame o = f->GetFrame(0, env);
+			read_plane8(o, PLANAR_Y, oy, W, H);
+			CHECK(oy[0] <= 240, "T21c range=limited compresses full white");
+			CHECK(oy[0] != y8[0], "T21c limited round-trip differs from full round-trip");
+		}
+		// (d) 10-bit full-range data with explicit range="full"
+		{
+			static uint16_t y10[H * W], u10[(H / 2) * (W / 2)], v10[(H / 2) * (W / 2)];
+			static uint16_t oy10[H * W];
+			for (int i = 0; i < H * W; ++i) y10[i] = (uint16_t)((i * 4) & 0x3FF);
+			y10[0] = 1023; y10[1] = 0;
+			for (int i = 0; i < (H / 2) * (W / 2); ++i) { u10[i] = 512; v10[i] = 512; }
+			FakeClip* c = make_clip(env, VideoInfo::CS_YUV420P10, W, H);
+			set_yuv420(c->frame, y10, u10, v10, W, H);
+			PClip f = run_filter(env, c, zero, false, true, "601", "full");
+			PVideoFrame o = f->GetFrame(0, env);
+			const uint16_t* p = (const uint16_t*)o->GetReadPtr(PLANAR_Y);
+			int ph = o->GetPitch(PLANAR_Y) >> 1;
+			for (int r = 0; r < H; ++r) for (int x = 0; x < W; ++x) oy10[r * W + x] = p[r * ph + x];
+			int mx = 0;
+			for (int i = 0; i < H * W; ++i) { int dd = (int)oy10[i] - (int)y10[i]; if (dd < 0) dd = -dd; if (dd > mx) mx = dd; }
+			if (mx > 2) printf("  T21d 10-bit full-range round-trip max diff %d\n", mx);
+			CHECK(mx <= 2, "T21d 10-bit full-range identity round-trip within 2 LSB (range=full)");
+			CHECK(oy10[0] >= 1015, "T21d full white 1023 survives the full-range round-trip");
+		}
+	}
+
+	/* T22: odd width/height boundaries.
+	   AviSynth itself rejects odd-width planar YUV frames ("not mod2"), so the
+	   generic ProcessYUV edge-clamp branches are unit-tested against the core
+	   directly; odd RGB is covered end-to-end (RGB has no subsampling). */
+	{
+		// (a) odd-size planar RGB identity round-trips exactly (zero adj)
+		static uint16_t rr[15 * 15], gg[15 * 15], bb[15 * 15];
+		for (int i = 0; i < 15 * 15; ++i) {
+			rr[i] = (uint16_t)((i * 7919) & 0xFFFF);
+			gg[i] = (uint16_t)((i * 104729) & 0xFFFF);
+			bb[i] = (uint16_t)((i * 15485863) & 0xFFFF);
+		}
+		{
+			FakeClip* c = make_clip(env, VideoInfo::CS_RGBP16, 15, 15);
+			set_rgb48(c->frame, rr, gg, bb, NULL, 15, 15);
+			PClip f = run_filter(env, c, zero, false, true, "601");
+			PVideoFrame o = f->GetFrame(0, env);
+			CHECK(cmp_plane(o, PLANAR_R, rr, 15, 15, 0, "T22a odd RGB R"), "T22a odd 15x15 RGBP16 identity R exact");
+			CHECK(cmp_plane(o, PLANAR_G, gg, 15, 15, 0, "T22a odd RGB G"), "T22a odd 15x15 RGBP16 identity G exact");
+			CHECK(cmp_plane(o, PLANAR_B, bb, 15, 15, 0, "T22a odd RGB B"), "T22a odd 15x15 RGBP16 identity B exact");
+		}
+		{
+			const int W2 = 17, H2 = 15;
+			static uint16_t r2[W2 * H2], g2[W2 * H2], b2[W2 * H2], er[W2 * H2];
+			for (int i = 0; i < W2 * H2; ++i) {
+				r2[i] = (uint16_t)((i * 613) & 0xFFFF);
+				g2[i] = (uint16_t)((i * 977) & 0xFFFF);
+				b2[i] = (uint16_t)((i * 1511) & 0xFFFF);
+			}
+			FakeClip* c = make_clip(env, VideoInfo::CS_RGBP16, W2, H2);
+			set_rgb48(c->frame, r2, g2, b2, NULL, W2, H2);
+			PClip f = run_filter(env, c, red, false, true, "601");
+			PVideoFrame o = f->GetFrame(0, env);
+			static uint16_t rl[65536], gl[65536], bl[65536];
+			ref_build_lut(red, true, rl, gl, bl);
+			for (int i = 0; i < W2 * H2; ++i) er[i] = rl[r2[i]];
+			CHECK(cmp_plane(o, PLANAR_R, er, W2, H2, 0, "T22a odd 17x15 RGB R"), "T22a odd 17x15 RGBP16 red push R exact vs ref LUT");
+		}
+		// (b) ProcessYUV odd-dimension clamping (unit test against the core)
+		{
+			CoreParams cp;
+			memset(&cp, 0, sizeof(cp));
+			cp.keep_luma = false;
+			cp.like_gimp = true;
+			cp.requested_matrix = MATRIX_601;
+			cp.requested_range = RANGE_FULL;
+			ColorBalanceCore core;
+			core.Init(cp);
+			const Conversion& cv = core.GetConversion(MATRIX_601, false);
+
+			static uint16_t iy[15 * 15], iu[8 * 8], iv[8 * 8];
+			static uint16_t dy[15 * 15], du[8 * 8], dv[8 * 8];
+			for (int i = 0; i < 15 * 15; ++i) iy[i] = (uint16_t)(20000 + (i * 2711) % 25000);
+			for (int i = 0; i < 8 * 8; ++i) { iu[i] = (uint16_t)(32768 - 512 + (i * 331) % 1024); iv[i] = (uint16_t)(32768 - 512 + (i * 7717) % 1024); }
+			PlaneRO in420[3] = { { iy, 15 }, { iu, 8 }, { iv, 8 } };
+			PlaneRW out420[3] = { { dy, 15 }, { du, 8 }, { dv, 8 } };
+			core.ProcessYUV(in420, out420, 15, 15, 8, 8, 1, 1, cv);
+			int maxd = 0;
+			for (int i = 0; i < 15 * 15; ++i) { int d = (int)dy[i] - (int)iy[i]; d = d < 0 ? -d : d; if (d > maxd) maxd = d; }
+			for (int i = 0; i < 8 * 8; ++i) {
+				int d = (int)du[i] - (int)iu[i]; d = d < 0 ? -d : d; if (d > maxd) maxd = d;
+				d = (int)dv[i] - (int)iv[i]; d = d < 0 ? -d : d; if (d > maxd) maxd = d;
+			}
+			if (maxd > 2) printf("  T22b odd 420 max diff %d\n", maxd);
+			CHECK(maxd <= 2, "T22b ProcessYUV odd 15x15 4:2:0 identity round-trip within 2");
+
+			static uint16_t jy[17 * 15], ju[9 * 15], jv[9 * 15];
+			static uint16_t dj[17 * 15], du2[9 * 15], dv2[9 * 15];
+			for (int i = 0; i < 17 * 15; ++i) jy[i] = (uint16_t)(20000 + (i * 4219) % 25000);
+			for (int i = 0; i < 9 * 15; ++i) { ju[i] = (uint16_t)(32768 - 512 + (i * 577) % 1024); jv[i] = (uint16_t)(32768 - 512 + (i * 911) % 1024); }
+			PlaneRO in422[3] = { { jy, 17 }, { ju, 9 }, { jv, 9 } };
+			PlaneRW out422[3] = { { dj, 17 }, { du2, 9 }, { dv2, 9 } };
+			core.ProcessYUV(in422, out422, 17, 15, 9, 15, 1, 0, cv);
+			maxd = 0;
+			for (int i = 0; i < 17 * 15; ++i) { int d = (int)dj[i] - (int)jy[i]; d = d < 0 ? -d : d; if (d > maxd) maxd = d; }
+			for (int i = 0; i < 9 * 15; ++i) {
+				int d = (int)du2[i] - (int)ju[i]; d = d < 0 ? -d : d; if (d > maxd) maxd = d;
+				d = (int)dv2[i] - (int)jv[i]; d = d < 0 ? -d : d; if (d > maxd) maxd = d;
+			}
+			if (maxd > 2) printf("  T22b odd 422 max diff %d\n", maxd);
+			CHECK(maxd <= 2, "T22b ProcessYUV odd 17x15 4:2:2 identity round-trip within 2");
+
+			// keep_luma=true: Y plane copied untouched even on odd sizes
+			cp.keep_luma = true;
+			ColorBalanceCore core2;
+			core2.Init(cp);
+			static uint16_t ky[15 * 15], ku[8 * 8], kv[8 * 8];
+			static uint16_t dk[15 * 15], du3[8 * 8], dv3[8 * 8];
+			for (int i = 0; i < 15 * 15; ++i) ky[i] = (uint16_t)((i * 653) & 0xFFFF);
+			for (int i = 0; i < 8 * 8; ++i) { ku[i] = (uint16_t)((i * 173) & 0xFFFF); kv[i] = (uint16_t)((i * 379) & 0xFFFF); }
+			PlaneRO inK[3] = { { ky, 15 }, { ku, 8 }, { kv, 8 } };
+			PlaneRW outK[3] = { { dk, 15 }, { du3, 8 }, { dv3, 8 } };
+			core2.ProcessYUV(inK, outK, 15, 15, 8, 8, 1, 1, core2.GetConversion(MATRIX_601, false));
+			CHECK(memcmp(dk, ky, sizeof(ky)) == 0, "T22b keep_luma copies odd-size Y plane untouched");
 		}
 	}
 
