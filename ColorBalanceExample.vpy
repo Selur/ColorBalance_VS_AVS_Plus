@@ -1,4 +1,4 @@
-# ColorBalance v0.8 example — VapourSynth API R4
+# ColorBalance v0.9 example — VapourSynth API R4
 #
 # Load the dual AviSynth+/VapourSynth DLL manually, or copy
 # ColorBalance_x64.dll into VapourSynth's plugins directory:

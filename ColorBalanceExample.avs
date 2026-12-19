@@ -1,4 +1,4 @@
-### ColorBalance v0.8 example — AviSynth+ ###
+### ColorBalance v0.9 example — AviSynth+ ###
 ### (VapourSynth users: see ColorBalanceExample.vpy.)
 ### Any input bit depth / packing: 8/10/12/14-bit planar YUV & RGB, and packed
 ### YUY2 / RGB24 / RGB32 / RGB48 / RGB64 are converted internally, processed at

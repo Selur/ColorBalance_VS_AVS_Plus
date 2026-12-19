@@ -9,7 +9,7 @@ A dual-host filter imitating GIMP's "Colors / Color Balance" tool. Both hosts sh
 
 ## Changes compared with the original (v0.26, Gavino / Mikeytown2)
 
-| Aspect              | Original v0.26                                                | This implementation v0.8                                                                                                                  |
+| Aspect              | Original v0.26                                                | This implementation v0.9                                                                                                                  |
 |---------------------|---------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
 | Supported formats   | 8-bit RGB24/RGB32 only                                        | 8/10/12/14-bit planar YUV 420/422/444, planar RGB/RGBA, packed YUY2/RGB24/RGB32/RGB48/RGB64; restored to original format after processing |
 | Color space         | RGB direct LUT only                                           | YUV↔RGB 16-bit fixed-point conversion throughout; BT.601 / BT.709 / BT.2020nc                                                             |
