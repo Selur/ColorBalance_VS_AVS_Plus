@@ -9,17 +9,17 @@ A dual-host filter imitating GIMP's "Colors / Color Balance" tool. Both hosts sh
 
 ## Changes compared with the original (v0.26, Gavino / Mikeytown2)
 
-| Aspect            | Original v0.26                                                | This implementation v0.8                                                                                                                  |
-|-------------------|---------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
-| Supported formats | 8-bit RGB24/RGB32 only                                        | 8/10/12/14-bit planar YUV 420/422/444, planar RGB/RGBA, packed YUY2/RGB24/RGB32/RGB48/RGB64; restored to original format after processing |
-| Color space       | RGB direct LUT only                                           | YUV↔RGB 16-bit fixed-point conversion throughout; BT.601 / BT.709 / BT.2020nc                                                             |
-| Matrix/range      | None                                                          | `matrix`, `range` parameters; `auto` mode reads `_Matrix` / `_ColorRange` frame properties per frame                                      |
-| RGB keep_luma     | Integer GIMP HSL round-trip (known rounding/wrap-around bugs) | New GIMP / FFmpeg `vf_colorbalance` floating-point lightness preservation (H/S from adjusted pixel, L from original pixel)                |
-| Down-dither       | None                                                          | `dither` parameter (`0` none / `1` ordered / `2` Floyd-Steinberg)                                                                         |
-| 16-bit output     | None (`highcolor` was unfinished)                             | `out_sixteen_bit` parameter; returns kernel 16-bit planar clip directly                                                                  |
-| Frame properties  | None                                                          | AviSynth+: `copyFrameProps` pass-through; VapourSynth: `newVideoFrame(..., propSrc, core)` auto-copies all properties (incl. `_Alpha`)    |
-| Platform          | x86 / Avisynth 2.5-2.6                                        | x64 only / Avisynth+ 3.x and VapourSynth API R4                                                                                           |
-| VapourSynth compat| None                                                          | API v4 `colorbalance.ColorBalance`                                                                                                        |
+| Aspect              | Original v0.26                                                | This implementation v0.8                                                                                                                  |
+|---------------------|---------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
+| Supported formats   | 8-bit RGB24/RGB32 only                                        | 8/10/12/14-bit planar YUV 420/422/444, planar RGB/RGBA, packed YUY2/RGB24/RGB32/RGB48/RGB64; restored to original format after processing |
+| Color space         | RGB direct LUT only                                           | YUV↔RGB 16-bit fixed-point conversion throughout; BT.601 / BT.709 / BT.2020nc                                                             |
+| Matrix/range        | None                                                          | `matrix`, `range` parameters; `auto` mode reads `_Matrix` / `_ColorRange` frame properties per frame                                      |
+| RGB keep_luma       | Integer GIMP HSL round-trip (known rounding/wrap-around bugs) | New GIMP / FFmpeg `vf_colorbalance` floating-point lightness preservation (H/S from adjusted pixel, L from original pixel)                |
+| Down-dither         | None (using 8-bit)                                            | `dither` parameter (`0` none / `1` ordered / `2` Floyd-Steinberg)                                                                         |
+| 16-bit output       | None (`highcolor` was unfinished)                             | `out_sixteen_bit` parameter; returns kernel 16-bit planar clip directly                                                                   |
+| Frame properties    | None                                                          | AviSynth+: `copyFrameProps` pass-through; VapourSynth: `newVideoFrame(..., propSrc, core)` auto-copies all properties (incl. `_Alpha`)    |
+| Platform            | x86 / Avisynth 2.5-2.6                                        | x64 only / Avisynth+ 3.x and VapourSynth API R4                                                                                           |
+| VapourSynth support | AviSynth only                                                 | VapourSynth API v4 `colorbalance.ColorBalance`                                                                                            |
 
 **Rejected formats (throw error)**
 - Gray `Y8/Y16`
@@ -27,7 +27,7 @@ A dual-host filter imitating GIMP's "Colors / Color Balance" tool. Both hosts sh
 - 32-bit float
 - VapourSynth:
   - Special YUV layouts
-  - Incomplete 3-plane RGB (though the alpha channel is passed through)
+  - Special RGB layout (the Alpha channel is passed through)
 
 **Excluded behavior — delegate to `z_ConvertFormat` / `fmtconv`**
 - Gamut conversion (Bt.709 & Bt.2020)
